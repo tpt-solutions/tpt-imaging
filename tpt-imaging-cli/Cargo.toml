@@ -1,0 +1,25 @@
+[package]
+name = "tpt-imaging-cli"
+description = "The tptimg command-line tool for tpt-imaging"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+readme = "README.md"
+keywords = ["cli", "medical-imaging", "nifti", "nrrd", "neuroimaging"]
+categories = ["command-line-utilities", "science"]
+
+[[bin]]
+name = "tptimg"
+path = "src/main.rs"
+
+[dependencies]
+tpt-imaging-core.workspace = true
+tpt-imaging-io.workspace = true
+tpt-imaging-process.workspace = true
+tpt-imaging-mesh.workspace = true
+clap.workspace = true
+
+[lints]
+workspace = true
