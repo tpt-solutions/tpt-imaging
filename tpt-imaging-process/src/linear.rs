@@ -215,7 +215,7 @@ mod tests {
     #[test]
     fn derivative_of_ramp_is_its_slope_and_respects_bad_input() {
         let img = Image::from_vec(
-            &[2, 9],
+            &[9, 2],
             (0..18)
                 .map(|i| f64::from(i % 9) * 3.0)
                 .collect::<Vec<f64>>(),
