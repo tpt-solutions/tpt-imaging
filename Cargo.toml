@@ -1,0 +1,76 @@
+[workspace]
+resolver = "2"
+members = [
+    "tpt-imaging-core",
+    "tpt-imaging-io",
+    "tpt-imaging-process",
+    "tpt-imaging-mesh",
+    "tpt-imaging-cli",
+    "bindings/tpt-imaging-py",
+]
+# The Python binding needs a Python interpreter and maturin to build, so it is
+# opt-in for plain `cargo build` / `cargo test`.
+default-members = [
+    "tpt-imaging-core",
+    "tpt-imaging-io",
+    "tpt-imaging-process",
+    "tpt-imaging-mesh",
+    "tpt-imaging-cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+# Minimum supported Rust version. Verified in CI (see todo.md, CI section).
+rust-version = "1.88"
+license = "MIT OR Apache-2.0"
+authors = ["TPT Solutions"]
+# repository = "https://github.com/<owner>/tpt-imaging"  # TODO: set once the remote exists
+
+[workspace.dependencies]
+# Shared third-party dependencies (all MIT or dual MIT/Apache-2.0).
+libm = "0.2"
+clap = { version = "4.5", features = ["derive"] }
+byteorder = "1.5"
+flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
+proptest = { version = "1.9", default-features = false, features = ["std"] }
+
+# Internal crates
+tpt-imaging-core = { path = "tpt-imaging-core", version = "0.1.0" }
+tpt-imaging-io = { path = "tpt-imaging-io", version = "0.1.0" }
+tpt-imaging-process = { path = "tpt-imaging-process", version = "0.1.0" }
+tpt-imaging-mesh = { path = "tpt-imaging-mesh", version = "0.1.0" }
+
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+missing_debug_implementations = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+# Pedantic lints that are too noisy for numeric-heavy imaging code.
+cast_precision_loss = "allow"
+cast_possible_wrap = "allow"
+# Numeric code uses short names (i, j, n, t) and index loops over several arrays.
+many_single_char_names = "allow"
+similar_names = "allow"
+needless_range_loop = "allow"
+doc_markdown = "allow"
+# Tests compare exact values (nearest-neighbour samples, border fills) on purpose.
+float_cmp = "allow"
+cast_possible_truncation = "allow"
+cast_sign_loss = "allow"
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+
+[patch.crates-io]
+# MIT-licensed drop-in for target-lexicon (pulled in by pyo3-build-config).
+# Vendored from github.com/tpt-solutions/target-lexicon-mit @ 297f442; rust-version lowered to 1.88.
+target-lexicon = { path = "third_party/target-lexicon-mit" }

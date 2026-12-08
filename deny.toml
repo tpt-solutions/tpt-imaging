@@ -1,0 +1,79 @@
+# cargo-deny configuration for tpt-imaging.
+#
+# Policy: MIT-first. Only permissive licenses are allowed, and "Apache-2.0 only"
+# crates are rejected. A dual "MIT OR Apache-2.0" crate passes through its MIT
+# option. See docs/DEPENDENCIES.md for the full policy.
+#
+# Run with: cargo deny check
+
+[graph]
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+    "x86_64-apple-darwin",
+    "aarch64-apple-darwin",
+    "x86_64-pc-windows-msvc",
+    "aarch64-pc-windows-msvc",
+    "wasm32-unknown-unknown",
+]
+all-features = false
+no-default-features = false
+
+[output]
+feature-depth = 1
+
+[advisories]
+version = 2
+yanked = "deny"
+unmaintained = "workspace"
+
+[licenses]
+version = 2
+# Anything not listed here is rejected. Apache-2.0 is intentionally absent:
+# it is only accepted as the alternative in a dual "MIT OR Apache-2.0" license,
+# which the MIT side satisfies.
+allow = [
+    "MIT",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "Zlib",
+    "ISC",
+    "Unicode-3.0",
+]
+# Copyleft (GPL, AGPL, LGPL, MPL) is rejected implicitly because it is not in
+# `allow`. A `deny` list here is not supported by cargo-deny 0.20 and was removed.
+confidence-threshold = 0.93
+
+[licenses.private]
+ignore = true
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+highlight = "all"
+workspace-default-features = "allow"
+external-default-features = "allow"
+
+# C/C++ libraries and FFI wrappers banned by the zero-FFI design goal (ADR-001).
+# Each entry is its own table: a `name` key may appear only once per table.
+[[bans.deny]]
+name = "gdcm"
+reason = "LGPL C++ DICOM library. Zero-FFI policy and ADR-001 (use the pure-Rust dicom crate)."
+
+[[bans.deny]]
+name = "itk"
+reason = "C++ FFI and Apache-2.0 only. Zero-FFI policy (ADR-001)."
+
+[[bans.deny]]
+name = "vtkio"
+reason = "C++ FFI wrapper. Use tpt-imaging-mesh instead."
+
+[[bans.deny]]
+name = "openblas-src"
+reason = "LGPL/C BLAS build. Use pure-Rust linear algebra (glam, faer)."
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

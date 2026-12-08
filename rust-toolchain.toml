@@ -1,0 +1,6 @@
+[toolchain]
+# Day-to-day development uses stable. The MSRV is declared in
+# Cargo.toml ([workspace.package] rust-version) and checked by a separate CI job.
+channel = "stable"
+components = ["rustfmt", "clippy"]
+profile = "minimal"
