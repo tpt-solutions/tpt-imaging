@@ -1,0 +1,26 @@
+[package]
+name = "tpt-imaging-core"
+description = "Spatial math, N-D voxel grids and affine transforms for tpt-imaging (no_std + alloc)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+readme = "README.md"
+keywords = ["medical-imaging", "voxel", "affine-transform", "no-std", "neuroimaging"]
+categories = ["science", "no-std", "science::math"]
+
+[features]
+default = ["std"]
+# Pulls in the standard library. The crate itself is always no_std + alloc.
+std = ["alloc"]
+alloc = []
+
+[dependencies]
+libm.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true
