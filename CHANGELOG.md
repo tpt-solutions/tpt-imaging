@@ -17,3 +17,55 @@ All notable changes to this project are documented here. The format follows
 - Project documentation: README, CONTRIBUTING (issues only), dependency policy.
 - Lint and formatting configuration: `rustfmt.toml`, `clippy.toml`,
   workspace lints, and `rust-toolchain.toml`.
+- Core: `Affine`, `Geometry`, `Aabb`, `GridIndex`, and phantom functions have
+  rustdoc examples; affine inverse property test.
+- Process: `bilateral_filter`, `anisotropic_diffusion` (Perona-Malik),
+  `histogram_equalize`, `connected_threshold` (seeded region growing),
+  `confidence_connected` (iterative mean/sigma region growing), `curvature_flow`
+  (level-set curvature smoothing), `gaussian_derivative`, and registration
+  (`register`, `apply_registration`) with translation and rigid transforms,
+  MSE, mutual information, normalised mutual information and normalised
+  cross-correlation metrics, and a coarse-to-fine pyramid.
+- Mesh: `read_stl` (ASCII and binary, with vertex welding), `write_stl_binary`,
+  `read_ply` (ASCII, binary little- and big-endian), `write_ply_binary`,
+  `gaussian_curvature`, and `mean_curvature`.
+- CLI: `tptimg resample`, `tptimg segment`, `tptimg register`, and
+  `tptimg mesh extract` (`.obj`, `.ply`, `.stl`). `register --metric` accepts
+  `nmi` and `ncc` as well as `mse` and `mi`.
+- Core: `ImageViewMut`, a mutable view mirroring `ImageView`.
+- Process: similarity and affine registration transforms, Mattes mutual
+  information, saved transforms in the `tpt-transform 1` text format
+  (`save_transform` / `load_transform`), and an opt-in `rayon` feature that
+  parallelises the filters and registration cost evaluation with identical
+  results.
+- IO: in-house DICOM reader (implicit and explicit VR, little and big endian,
+  deflated, RLE Lossless), series grouping and slice sorting, `skip_phi`;
+  `SlabReader` and `NiftiWriter` for bounded-memory slab access; opt-in `mmap`
+  feature (`MappedVolume`). JPEG and JPEG 2000 transfer syntaxes return an
+  unsupported error.
+- Mesh: half-edge structure, marching cubes (table generated and checked),
+  BVH ray and nearest-point queries, quadric edge-collapse decimation,
+  topology reporting, hole filling by centroid fan, and FreeSurfer surface I/O.
+- Python: `tpt-imaging-py` bindings (`tpt_imaging` package) built with pyo3
+  0.29 and maturin, NumPy arrays in x-first order, and type stubs.
+- CLI: `tptimg convert` (DICOM series or file to any writable format).
+- IO: in-house JPEG Baseline (8-bit sequential, grayscale and YCbCr) and JPEG
+  Lossless (2-16 bit, grayscale) decoders for DICOM encapsulated pixel data.
+  JPEG-LS and JPEG 2000 still return an unsupported error.
+- Process: 3-D similarity and affine recovery tests; criterion benchmarks.
+- Mesh: spherical mapping to the unit sphere (cotangent Laplacian, in-house
+  PCG solver, distortion metrics; not Gu-Wang-Yau), GIFTI POINTSET/TRIANGLE
+  I/O (ASCII and Base64), genus, and BVH-accelerated self-intersection
+  detection. Handle removal is not implemented.
+- Fuzz: six `cargo-fuzz` targets under `fuzz/`, compile-checked on stable and
+  run through a stable smoke example.
+- Python: mesh readers and writers, morphology, labelling, the extra filters,
+  similarity, affine and Mattes registration, saved transforms, and a BVH
+  nearest-point class; 99 pytest tests.
+
+### Changed
+
+- The `target-lexicon` dependency (pulled in by `pyo3-build-config`) is patched
+  to an MIT-licensed drop-in vendored in `third_party/target-lexicon-mit`. This
+  removes the Apache-2.0 WITH LLVM-exception allowance.
+- Minimum supported Rust version is 1.88.

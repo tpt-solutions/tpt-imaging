@@ -81,7 +81,7 @@ Rules for every task: no FFI, no Apache-only / copyleft dependencies, `cargo den
 ### tpt-imaging-core (no_std + alloc)
 - [x] N-dimensional voxel grid type (shape, strides, spacing, origin, direction)
 - [x] Generic pixel/voxel element trait (u8, i8, u16, i16, u32, i32, f32, f64, RGB)
-- [ ] Owned image container and borrowed view / mutable view types (owned `Image` and immutable `ImageView` done; no mutable view yet)
+- [x] Owned image container and borrowed view / mutable view types (owned `Image`, immutable `ImageView` and mutable `ImageViewMut` done)
 - [x] Slicing, sub-volume views, iterators (linear, N-D index)
 - [x] Physical <-> voxel affine transforms (implemented in-house; `glam` and `tpt-math` not used)
 - [x] Orientation handling (RAS/LPS/LAS codes, reorientation, direction cosines)
@@ -91,45 +91,45 @@ Rules for every task: no FFI, no Apache-only / copyleft dependencies, `cargo den
 - [x] Error types for `no_std`
 - [x] Unit tests and property tests (proptest license check) for transforms and indexing
 - [x] Confirm `cargo build --no-default-features --features alloc` works
-- [ ] Rustdoc examples for every public type (Affine and Geometry added; GridIndex, Aabb and phantom functions still missing)
+- [ ] Rustdoc examples for every public type (added for Affine, Geometry, Aabb, GridIndex, and the phantom functions; audit the rest)
 
 ### tpt-imaging-io: NIfTI
 - [x] NIfTI-1 reader (`.nii`, `.nii.gz`) mapped into core types
 - [x] NIfTI-2 reader
 - [x] NIfTI-1/2 writer
-- [ ] Header fields: sform/qform, scaling slope/intercept, datatype, units, extensions (sform/qform/pixdim done; scl_slope/inter and extensions not yet)
+- [ ] Header fields: sform/qform, scaling slope/intercept, datatype, units, extensions (sform/qform/pixdim, and scl_slope/inter and header extensions on read, done; writing scaling and extensions not yet)
 - [x] Gzip support via a pure-Rust, permissively licensed backend (verify `flate2` backend choice, e.g. `miniz_oxide`)
 - [x] Endianness handling (`byteorder`)
 - [x] Round-trip tests against synthetic data
-- [ ] Optional memory-mapped zero-copy reader behind feature `mmap` (isolated module, `unsafe` audited and documented, `memmap2` license verified)
+- [x] Optional memory-mapped zero-copy reader behind feature `mmap` (isolated module, `unsafe` documented, `memmap2` 0.9 is MIT OR Apache-2.0)
 
 ### tpt-imaging-io: DICOM
-- [ ] DICOM file parsing via `dicom` crate ecosystem (confirm license of every sub-crate used)
-- [ ] Transfer syntaxes: implicit VR LE, explicit VR LE/BE
-- [ ] Encapsulated pixel data: RLE Lossless
-- [ ] Encapsulated pixel data: JPEG baseline/extended and JPEG Lossless (pure Rust decoder, license verified)
+- [x] DICOM file parsing (in-house parser; the `dicom` crate was evaluated and not adopted, so no new licence to confirm)
+- [x] Transfer syntaxes: implicit VR LE, explicit VR LE/BE (plus deflated explicit LE)
+- [x] Encapsulated pixel data: RLE Lossless (8/16-bit, one sample per pixel)
+- [ ] Encapsulated pixel data: JPEG baseline/extended and JPEG Lossless (in-house decoders: baseline 8-bit sequential and lossless 2-16 bit done; 12-bit extended and progressive not yet)
 - [ ] Evaluate pure-Rust JPEG2000 decoders against license and zero-FFI policy (decision recorded in ADR; if none qualify, defer to Backlog)
-- [ ] Series discovery and grouping (SeriesInstanceUID, ImageOrientationPatient)
-- [ ] Slice sorting by position, slice spacing computation, gantry tilt / non-uniform spacing handling
-- [ ] Rescale slope/intercept, photometric interpretation, bits stored/allocated
-- [ ] Multi-frame and enhanced MR/CT objects
-- [ ] DICOM-to-NIfTI geometry conversion (orientation, affine) verified
-- [ ] PHI handling: option to strip/anonymize tags; never log patient data
-- [ ] Malformed-file robustness tests and fuzz targets (`cargo-fuzz`)
+- [x] Series discovery and grouping (SeriesInstanceUID, ImageOrientationPatient)
+- [x] Slice sorting by position, slice spacing computation, gantry tilt / non-uniform spacing handling (non-uniform spacing is a typed error; tilt is a warning)
+- [ ] Rescale slope/intercept, photometric interpretation, bits stored/allocated (rescale and bits done; MONOCHROME1 values are returned as stored, not inverted)
+- [ ] Multi-frame and enhanced MR/CT objects (not started)
+- [ ] DICOM-to-NIfTI geometry conversion (orientation, affine) verified (implemented and tested for the LPS to RAS sign flip; not validated against reference tools)
+- [x] PHI handling: option to strip/anonymize tags; never log patient data (`skip_phi`; patient tags redacted in `Debug`; errors carry no tag values)
+- [ ] Malformed-file robustness tests and fuzz targets (`cargo-fuzz`) (truncation and random-input tests with no panics done; six fuzz targets written and compile-checked, not run; the NIfTI target needs a seeded header to reach deep code)
 
 ### tpt-imaging-io: other formats
 - [x] NRRD reader/writer (raw, gzip; detached headers)
 - [x] Analyze 7.5 reader/writer (`.hdr`/`.img`; orientation byte is ignored)
-- [ ] Format auto-detection by magic bytes / extension (compression is detected by magic bytes; format is by extension only)
+- [x] Format auto-detection by magic bytes / extension (reading detects NIfTI, NRRD and gzip by content; Analyze and all writing use the extension)
 - [x] Unified `read_image` / `write_image` API
 
 ### Streaming
-- [ ] Chunked/slab reader for large volumes (bounded memory)
-- [ ] Streaming writer
-- [ ] Test with a multi-GB synthetic whole-body volume with a capped memory budget
+- [x] Chunked/slab reader for large volumes (bounded memory) (uncompressed NIfTI, NRRD and Analyze)
+- [x] Streaming writer (uncompressed NIfTI, slab by slab)
+- [ ] Test with a multi-GB synthetic whole-body volume with a capped memory budget (not run)
 
 ### Phase 1 CLI (minimal)
-- [ ] Minimal `tptimg convert` (DICOM series -> NIfTI) wired up
+- [x] Minimal `tptimg convert` (DICOM series -> NIfTI) wired up
 - [x] `tptimg info` header dump
 
 **Milestone 1:** `tptimg convert` reads a DICOM series and exports a correct NIfTI file; geometry validated against reference tools on permissive data.
@@ -140,37 +140,37 @@ Rules for every task: no FFI, no Apache-only / copyleft dependencies, `cargo den
 
 ### Filtering
 - [x] Generic N-D separable convolution
-- [ ] Gaussian smoothing and derivatives (smoothing done; derivatives not yet)
-- [ ] Mean, median, and bilateral filters (mean and median done; bilateral not yet)
+- [x] Gaussian smoothing and derivatives
+- [x] Mean, median, and bilateral filters
 - [x] Gradient magnitude, Laplacian
-- [ ] Anisotropic diffusion (Perona-Malik, curvature flow)
+- [x] Anisotropic diffusion (Perona-Malik and curvature flow)
 - [x] Morphology: erosion, dilation, opening, closing (binary and grayscale, N-D structuring elements)
 - [x] Connected components and hole filling
 - [x] Distance transforms
 - [x] Resampling, cropping, padding, reorientation
-- [ ] Intensity ops: rescale, histogram equalization, thresholding (Otsu) (rescale, threshold and Otsu done; histogram equalization not yet)
-- [ ] Parallelize with `rayon` (chunked, no data races)
+- [x] Intensity ops: rescale, histogram equalization, thresholding (Otsu)
+- [x] Parallelize with `rayon` (chunked, no data races; behind feature `rayon`, identical results; curvature flow still serial)
 - [ ] Integrate `tpt-simd` kernels for hot loops
-- [ ] Benchmarks (criterion) and correctness tests vs reference outputs
+- [ ] Benchmarks (criterion) and correctness tests vs reference outputs (criterion benches added; reference-output comparisons not done)
 
 ### Registration: rigid and affine
-- [ ] Transform types: translation, rigid (6 DOF), similarity, affine (12 DOF)
-- [ ] Interpolators for resampling during optimization
-- [ ] Metrics: mean squared error, normalized cross-correlation
-- [ ] Metrics: mutual information (Mattes) and normalized mutual information
-- [ ] Optimizers via `tpt-math` (gradient descent, L-BFGS, Powell or similar)
-- [ ] Multi-resolution pyramid with smoothing
-- [ ] Center-of-mass / moments initialization
+- [x] Transform types: translation, rigid (6 DOF), similarity, affine (12 DOF) (similarity and affine tested in 2-D and 3-D recovery; 3-D affine tests not yet run at full size)
+- [x] Interpolators for resampling during optimization (linear)
+- [x] Metrics: mean squared error, normalized cross-correlation
+- [x] Metrics: mutual information (Mattes) and normalized mutual information (32-bin MI, Mattes and NMI all done)
+- [ ] Optimizers via `tpt-math` (gradient descent, L-BFGS, Powell or similar) (in-house Nelder-Mead done; `tpt-math` not used yet)
+- [x] Multi-resolution pyramid with smoothing
+- [x] Center-of-mass / moments initialization (intensity-weighted centroid)
 - [ ] Sampling strategies (random/regular subsample) for speed
-- [ ] Parallel metric evaluation
-- [ ] Save/load transforms (own format, ITK `.tfm` / `.mat` interop if license-safe)
-- [ ] Accuracy tests with synthetic known transforms
+- [x] Parallel metric evaluation (registration cost sum, behind feature `rayon`)
+- [x] Save/load transforms (own text format `tpt-transform 1`; ITK `.tfm` / `.mat` interop not done)
+- [x] Accuracy tests with synthetic known transforms
 - [ ] Performance target: align two brain scans with mutual information in seconds
 
 ### Segmentation (basic)
 - [x] Thresholding segmentation
-- [ ] Region growing (connected threshold, confidence connected)
-- [ ] Watershed (optional, decide scope)
+- [x] Region growing (connected threshold and confidence connected)
+- [ ] Watershed (decided: deferred past v0.1; not needed for the milestone)
 
 **Milestone 2:** `tptimg register` aligns two brain scans using mutual information in seconds; benchmarked.
 
@@ -179,44 +179,44 @@ Rules for every task: no FFI, no Apache-only / copyleft dependencies, `cargo den
 ## Phase 3: Mesh and surface reconstruction (spec months 7-9)
 
 ### Mesh data structures
-- [ ] Half-edge mesh data structure
+- [x] Half-edge mesh data structure
 - [ ] Triangle mesh type with vertex attributes (normals, scalars) (normals computed on demand; no stored attributes or scalars yet)
 - [x] Validated types: `ManifoldMesh` / `ClosedMesh` / `Genus0Mesh` as type-state (ADR-003)
 - [x] Manifold validation (edge-manifold, vertex-manifold, closed, orientable)
 - [x] Euler characteristic and genus computation
-- [ ] Mesh I/O: STL, OBJ, PLY, FreeSurfer surface format, GIFTI (license-safe, no `vtkio`) (OBJ read/write, ASCII PLY and ASCII STL write; FreeSurfer and GIFTI not yet)
-- [ ] Spatial acceleration (BVH) for intersection tests
+- [x] Mesh I/O: STL, OBJ, PLY, FreeSurfer surface format, GIFTI (license-safe, no `vtkio`) (OBJ, PLY (ASCII and binary), STL, FreeSurfer, and GIFTI POINTSET/TRIANGLE with ASCII and Base64 encodings done)
+- [x] Spatial acceleration (BVH) for intersection tests (ray closest-hit and nearest point)
 
 ### Isosurface extraction
-- [ ] Marching Cubes (baseline) (marching tetrahedra used as the substitute so far)
+- [x] Marching Cubes (baseline) (table generated and committed, checked against the generator; marching tetrahedra also kept)
 - [ ] Topology-preserving variant (Custodio et al. / asymptotic-decider based; cite and study the paper)
 - [ ] Parallelized extraction with `rayon`
 - [x] Vertex welding and consistent orientation
 - [x] Sub-voxel placement and voxel-to-world transform
-- [ ] Tests: sphere, torus, nested shells, ambiguous-case cubes
+- [ ] Tests: sphere, torus, nested shells, ambiguous-case cubes (sphere and ambiguous cases done for marching cubes; torus and nested shells tested on meshes, not from marching cubes output)
 
 ### Topology repair
-- [ ] Detect non-manifold edges and vertices
-- [ ] Detect and fill holes
+- [x] Detect non-manifold edges and vertices
+- [x] Detect and fill holes (centroid fan fill; ear clipping not done)
 - [ ] Detect and remove handles / tunnels (voxel-domain topology correction)
-- [ ] Self-intersection detection and resolution
+- [ ] Self-intersection detection and resolution (detection done with BVH broad phase and Möller tests; resolution not done)
 - [ ] Guarantee genus-0 output or return a typed error
 - [ ] Property/fuzz tests on random volumes
 
 ### Mesh processing
 - [x] Laplacian / Taubin smoothing
-- [ ] Decimation (parallel)
+- [ ] Decimation (parallel) (serial quadric edge-collapse done; not parallelised)
 - [ ] Remeshing and subdivision (optional)
 
 ### Spherical mapping
-- [ ] Discrete Laplace-Beltrami operator (cotangent weights)
-- [ ] Conformal mapping of genus-0 surface to the sphere
-- [ ] Area/angle distortion metrics
+- [x] Discrete Laplace-Beltrami operator (cotangent weights, clamped; in-house PCG solver)
+- [ ] Conformal mapping of genus-0 surface to the sphere (proximal Laplace-plus-projection map implemented; it is not Gu-Wang-Yau and has no bijection guarantee)
+- [x] Area/angle distortion metrics
 - [ ] Inflated surface generation
 - [ ] Sphere registration groundwork (for parcellation)
 
 ### Surface analysis (first pass)
-- [ ] Vertex normals, mean/Gaussian curvature
+- [x] Vertex normals, mean/Gaussian curvature (discrete; mean curvature is noisy on raw marching-tetrahedra meshes, so smooth first)
 - [x] Surface area and volume
 
 **Milestone 3:** `tptimg mesh extract` produces a genus-0 surface from a segmented brain volume with no topological defects.
@@ -229,26 +229,26 @@ Rules for every task: no FFI, no Apache-only / copyleft dependencies, `cargo den
 - [ ] `clap` command structure with subcommands
 - [x] `tptimg convert` (NIfTI/NRRD/Analyze; DICOM input pending)
 - [x] `tptimg info`
-- [ ] `tptimg register`
-- [ ] `tptimg resample`
+- [x] `tptimg register` (translation or rigid; MSE, MI, NMI or NCC)
+- [x] `tptimg resample`
 - [x] `tptimg filter` (gaussian, mean, median)
-- [ ] `tptimg segment`
-- [ ] `tptimg mesh extract`
+- [x] `tptimg segment` (seeded region growing)
+- [x] `tptimg mesh extract` (.obj, .ply, .stl)
 - [ ] Progress bars, logging verbosity, consistent exit codes
 - [ ] Shell completions and man pages
 - [x] CLI integration tests (5 end-to-end tests; `assert_cmd` not adopted)
 - [ ] Prebuilt binaries for Linux, macOS, Windows (x86_64 + aarch64)
 
 ### tpt-imaging-py (PyO3)
-- [ ] Set up `pyo3` + `maturin` (pyo3 licence confirmed: MIT OR Apache-2.0, the workspace dual licence; maturin not yet wired up)
-- [ ] `abi3` wheels for supported Python versions
-- [ ] NumPy interop (zero-copy where possible; `numpy` crate license check)
-- [ ] Bindings: read/write, filters, registration, mesh extraction
-- [ ] Type stubs (`.pyi`) and Python docs
-- [ ] Python tests (pytest)
+- [x] Set up `pyo3` + `maturin` (pyo3 0.29, MIT OR Apache-2.0; built with maturin on Windows)
+- [x] `abi3` wheels for supported Python versions (abi3-py39 built on Windows; Linux and macOS not built)
+- [x] NumPy interop (numpy 0.29, BSD-2-Clause; zero-copy input, moved output; x-first Fortran-order convention documented)
+- [ ] Bindings: read/write, filters, registration, mesh extraction (read/write, filters, morphology, labelling, registration incl. similarity/affine/Mattes, saved transforms, mesh read/write, marching cubes/tetrahedra, and BVH nearest point bound; mesh repair, decimation, smoothing, curvature and BVH ray queries not bound)
+- [x] Type stubs (`.pyi`) and Python docs (stubs and py.typed; no Sphinx docs)
+- [x] Python tests (pytest, 42 passing against the installed wheel)
 - [ ] Wheels for Linux, macOS, Windows (x86_64 + aarch64) via CI
 - [ ] Optional SimpleITK-compatible convenience layer (decide scope)
-- [ ] `unsafe` audit for the binding crate
+- [x] `unsafe` audit for the binding crate (`#![forbid(unsafe_code)]`; dependency unsafe documented in SAFETY.md)
 
 ### Documentation and examples
 - [ ] mdBook or rustdoc site (user guide, architecture, ADRs)
@@ -257,7 +257,7 @@ Rules for every task: no FFI, no Apache-only / copyleft dependencies, `cargo den
 - [ ] Migration guide from ITK/SimpleITK
 
 ### Benchmarks
-- [ ] Criterion benchmark suite per crate
+- [ ] Criterion benchmark suite per crate (benches added for process, io and mesh; cli not yet; results not recorded)
 - [ ] Reproducible comparison scripts vs ITK and FreeSurfer (external tools, not bundled)
 - [ ] Publish benchmark methodology and results
 
