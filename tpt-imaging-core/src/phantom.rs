@@ -39,6 +39,13 @@ pub fn sphere<T: Pixel>(
 }
 
 /// Fills an axis-aligned box with half-extents `half_size` (voxels) at `center`.
+///
+/// ```
+/// use tpt_imaging_core::phantom;
+/// let img = phantom::cuboid::<u8>(&[5, 5, 5], &[2.0, 2.0, 2.0], &[1.0, 1.0, 1.0], 1.0).unwrap();
+/// assert_eq!(img.get(&[2, 2, 2]).unwrap(), 1);
+/// assert_eq!(img.get(&[0, 0, 0]).unwrap(), 0);
+/// ```
 pub fn cuboid<T: Pixel>(
     shape: &[usize],
     center: &[f64],
@@ -61,6 +68,13 @@ pub fn cuboid<T: Pixel>(
 ///
 /// `major` is the distance from the z axis to the tube centre, and `minor` is
 /// the tube radius. Both are in voxels.
+///
+/// ```
+/// use tpt_imaging_core::phantom;
+/// let img = phantom::torus::<f32>(&[21, 21, 9], &[10.0, 10.0, 4.0], 6.0, 2.0, 1.0).unwrap();
+/// assert_eq!(img.get(&[16, 10, 4]).unwrap(), 1.0); // on the tube
+/// assert_eq!(img.get(&[10, 10, 4]).unwrap(), 0.0); // in the hole
+/// ```
 pub fn torus<T: Pixel>(
     shape: &[usize],
     center: &[f64],
@@ -89,6 +103,12 @@ pub fn torus<T: Pixel>(
 ///
 /// Ten ellipses are added together. The image covers `[-1, 1]^2` in
 /// physical units, with the first axis as x.
+///
+/// ```
+/// use tpt_imaging_core::phantom;
+/// let img = phantom::shepp_logan::<f32>(64).unwrap();
+/// assert_eq!(img.shape(), &[64, 64]);
+/// ```
 pub fn shepp_logan<T: Pixel>(n: usize) -> Result<Image<T>> {
     // (intensity, semi-axis a, semi-axis b, x0, y0, rotation in degrees)
     const ELLIPSES: [(f64, f64, f64, f64, f64, f64); 10] = [

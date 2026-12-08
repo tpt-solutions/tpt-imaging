@@ -11,6 +11,14 @@ use crate::geometry::Geometry;
 pub const MAX_GRID_CELLS: usize = 1 << 24;
 
 /// An axis-aligned bounding box in physical (or any) coordinates.
+///
+/// ```
+/// use tpt_imaging_core::Aabb;
+/// let a = Aabb::new(vec![0.0, 0.0], vec![4.0, 2.0]).unwrap();
+/// let b = Aabb::new(vec![3.0, 1.0], vec![6.0, 5.0]).unwrap();
+/// assert!(a.contains(&[1.0, 1.0]));
+/// assert!(a.intersects(&b));
+/// ```
 #[derive(Debug, Clone, PartialEq)]
 pub struct Aabb {
     min: Vec<f64>,
@@ -129,6 +137,16 @@ pub fn image_bounds(shape: &[usize], geometry: &Geometry) -> Result<Aabb> {
 ///
 /// Points outside the index bounds are clamped into the nearest edge cell, so
 /// nothing is lost. Queries still test each candidate exactly.
+///
+/// ```
+/// use tpt_imaging_core::{Aabb, GridIndex};
+/// let bounds = Aabb::new(vec![0.0, 0.0], vec![10.0, 10.0]).unwrap();
+/// let mut index = GridIndex::new(bounds, 2.0).unwrap();
+/// index.insert(7, &[1.0, 1.0]).unwrap();
+/// index.insert(9, &[8.0, 8.0]).unwrap();
+/// let near_origin = Aabb::new(vec![0.0, 0.0], vec![2.0, 2.0]).unwrap();
+/// assert_eq!(index.query(&near_origin).unwrap(), vec![7]);
+/// ```
 #[derive(Debug, Clone)]
 pub struct GridIndex {
     bounds: Aabb,
