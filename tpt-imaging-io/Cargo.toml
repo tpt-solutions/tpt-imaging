@@ -1,0 +1,20 @@
+[package]
+name = "tpt-imaging-io"
+description = "Zero-FFI DICOM, NIfTI, NRRD and Analyze 7.5 readers and writers for tpt-imaging"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+readme = "README.md"
+keywords = ["nifti", "nrrd", "analyze", "medical-imaging", "neuroimaging"]
+categories = ["science", "multimedia::images", "parser-implementations"]
+
+[dependencies]
+tpt-imaging-core.workspace = true
+byteorder.workspace = true
+flate2.workspace = true
+libm.workspace = true
+
+[lints]
+workspace = true

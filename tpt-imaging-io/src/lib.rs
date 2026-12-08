@@ -1,0 +1,383 @@
+//! Image file I/O for tpt-imaging.
+//!
+//! Reads and writes NIfTI-1 and NIfTI-2 (`.nii`, `.nii.gz`), NRRD (`.nrrd`,
+//! `.nhdr` with a detached `.raw`), and Analyze 7.5 (`.hdr` with `.img`).
+//! Every parser is pure Rust and no C or C++ library is linked.
+//!
+//! Format is detected from file contents, not only the extension. Gzip
+//! compression is detected from its magic bytes.
+//!
+//! ```no_run
+//! use tpt_imaging_io::{read_image, write_image, DataType};
+//!
+//! let img = read_image::<f32>("brain.nii.gz").unwrap();
+//! write_image("brain.nrrd", &img, DataType::F32).unwrap();
+//! ```
+//!
+//! Known gaps: DICOM is not implemented yet, Analyze orientation is not applied,
+//! and the reader loads whole files rather than streaming slabs.
+
+#![forbid(unsafe_code)]
+#![deny(missing_docs)]
+
+use std::fmt;
+use std::fs;
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+
+use tpt_imaging_core::{Geometry, Image, Pixel};
+
+mod analyze;
+mod datatype;
+mod error;
+mod nifti;
+mod nrrd;
+
+pub use datatype::DataType;
+pub use error::{Error, Result};
+
+use datatype::Endian;
+
+/// A supported on-disk image format.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Format {
+    /// NIfTI-1 single file (`.nii`, optionally gzipped).
+    Nifti1,
+    /// NIfTI-2 single file (`.nii`, optionally gzipped).
+    Nifti2,
+    /// NRRD (`.nrrd` attached, or `.nhdr` detached).
+    Nrrd,
+    /// Analyze 7.5 header and image pair (`.hdr` and `.img`).
+    Analyze,
+}
+
+impl fmt::Display for Format {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Format::Nifti1 => "NIfTI-1",
+            Format::Nifti2 => "NIfTI-2",
+            Format::Nrrd => "NRRD",
+            Format::Analyze => "Analyze 7.5",
+        })
+    }
+}
+
+/// Header-level description of an image file. No voxel data is decoded.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ImageInfo {
+    /// Format the file was detected as.
+    pub format: Format,
+    /// Size of each axis.
+    pub shape: Vec<usize>,
+    /// Stored voxel type.
+    pub datatype: DataType,
+    /// Physical geometry (RAS+ millimetres).
+    pub geometry: Geometry,
+    /// Free-text description from the header, possibly empty.
+    pub description: String,
+    /// Whether the file or its payload is gzip-compressed.
+    pub gzip: bool,
+}
+
+/// Parsed header state shared by all format readers.
+#[derive(Debug, Clone)]
+pub(crate) struct Parsed {
+    pub(crate) format: Format,
+    pub(crate) shape: Vec<usize>,
+    pub(crate) datatype: DataType,
+    pub(crate) geometry: Geometry,
+    pub(crate) description: String,
+    pub(crate) endian: Endian,
+    /// Where voxel data starts: an offset into the header file, or a byte
+    /// skip for detached data.
+    pub(crate) data_offset: usize,
+    /// NIfTI scaling `(slope, intercept)`, applied as `raw * slope + intercept`.
+    pub(crate) scale: Option<(f64, f64)>,
+    /// Detached NRRD data file, relative to the header's directory.
+    pub(crate) data_file: Option<String>,
+    /// Whether the payload is gzip-compressed.
+    pub(crate) gzip_data: bool,
+}
+
+/// Decodes a payload that starts at voxel 0 into an image of type `T`.
+pub(crate) fn build_image<T: Pixel>(parsed: &Parsed, payload: &[u8]) -> Result<Image<T>> {
+    let count: usize = parsed.shape.iter().product();
+    let mut values = datatype::decode(parsed.datatype, parsed.endian, payload, count)?;
+    if let Some((slope, inter)) = parsed.scale {
+        for v in &mut values {
+            *v = *v * slope + inter;
+        }
+    }
+    let data: Vec<T> = values.into_iter().map(T::from_f64).collect();
+    let mut img = Image::from_vec(&parsed.shape, data)?;
+    img.set_geometry(parsed.geometry.clone())?;
+    Ok(img)
+}
+
+fn gunzip(raw: &[u8]) -> Result<Vec<u8>> {
+    let mut out = Vec::new();
+    flate2::read::GzDecoder::new(raw).read_to_end(&mut out)?;
+    Ok(out)
+}
+
+fn gzip(raw: &[u8]) -> Result<Vec<u8>> {
+    let mut enc = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    enc.write_all(raw)?;
+    Ok(enc.finish()?)
+}
+
+fn is_gzip(raw: &[u8]) -> bool {
+    raw.len() >= 2 && raw[0] == 0x1f && raw[1] == 0x8b
+}
+
+/// Parses the header of an in-memory file. `analyze_hdr` is true for Analyze `.hdr`.
+fn parse_header_bytes(bytes: &[u8], is_analyze_hdr: bool) -> Result<Parsed> {
+    if nifti::is_nifti(bytes) {
+        nifti::parse(bytes)
+    } else if nrrd::is_nrrd(bytes) {
+        nrrd::parse(bytes)
+    } else if is_analyze_hdr {
+        analyze::parse(bytes)
+    } else {
+        Err(Error::Invalid("unrecognised image format".into()))
+    }
+}
+
+/// Header and, if needed, the raw payload source for a file on disk.
+fn load_header(path: &Path) -> Result<(Parsed, bool, Vec<u8>)> {
+    let raw = fs::read(path)?;
+    let was_gz = is_gzip(&raw);
+    let bytes = if was_gz { gunzip(&raw)? } else { raw };
+    let is_hdr = path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("hdr"));
+    let parsed = parse_header_bytes(&bytes, is_hdr)?;
+    Ok((parsed, was_gz, bytes))
+}
+
+/// Reads an image from disk and converts voxels to `T`.
+///
+/// Format detection uses file contents. For Analyze, the `.img` file next to
+/// the `.hdr` is read. For detached NRRD, the data file named in the header
+/// is read from the same directory.
+///
+/// ```no_run
+/// # fn main() -> tpt_imaging_io::Result<()> {
+/// let img = tpt_imaging_io::read_image::<f64>("scan.nii")?;
+/// println!("{:?}", img.shape());
+/// # Ok(()) }
+/// ```
+pub fn read_image<T: Pixel>(path: impl AsRef<Path>) -> Result<Image<T>> {
+    let path = path.as_ref();
+    let (parsed, _, bytes) = load_header(path)?;
+    let payload: Vec<u8> = match parsed.format {
+        Format::Analyze => fs::read(path.with_extension("img"))?,
+        Format::Nrrd if parsed.data_file.is_some() => {
+            let dir: PathBuf = path.parent().unwrap_or(Path::new(".")).to_path_buf();
+            let name = parsed.data_file.clone().unwrap_or_default();
+            let raw = fs::read(dir.join(name))?;
+            let data = if parsed.gzip_data { gunzip(&raw)? } else { raw };
+            data.get(parsed.data_offset..).unwrap_or_default().to_vec()
+        }
+        _ => {
+            let body = bytes.get(parsed.data_offset..).unwrap_or_default();
+            if parsed.gzip_data {
+                gunzip(body)?
+            } else {
+                body.to_vec()
+            }
+        }
+    };
+    build_image(&parsed, &payload)
+}
+
+/// Reads an image from an in-memory NIfTI or attached-NRRD byte buffer.
+///
+/// Gzip-compressed input is detected and decompressed. Analyze and detached
+/// NRRD need a file path, so use [`read_image`] for those.
+pub fn read_image_bytes<T: Pixel>(raw: &[u8]) -> Result<Image<T>> {
+    let bytes = if is_gzip(raw) {
+        gunzip(raw)?
+    } else {
+        raw.to_vec()
+    };
+    let parsed = parse_header_bytes(&bytes, false)?;
+    if parsed.data_file.is_some() {
+        return Err(Error::Unsupported("detached NRRD needs a file path".into()));
+    }
+    let body = bytes.get(parsed.data_offset..).unwrap_or_default();
+    let payload = if parsed.gzip_data {
+        gunzip(body)?
+    } else {
+        body.to_vec()
+    };
+    build_image(&parsed, &payload)
+}
+
+/// Reads only the header of an image file. No voxel data is decoded.
+///
+/// ```no_run
+/// # fn main() -> tpt_imaging_io::Result<()> {
+/// let info = tpt_imaging_io::inspect("scan.nii.gz")?;
+/// println!("{} {:?} {:?}", info.format, info.shape, info.datatype);
+/// # Ok(()) }
+/// ```
+pub fn inspect(path: impl AsRef<Path>) -> Result<ImageInfo> {
+    let (parsed, was_gz, _) = load_header(path.as_ref())?;
+    Ok(ImageInfo {
+        format: parsed.format,
+        shape: parsed.shape,
+        datatype: parsed.datatype,
+        geometry: parsed.geometry,
+        description: parsed.description,
+        gzip: was_gz || parsed.gzip_data,
+    })
+}
+
+/// Writes an image to disk. The format follows the file name.
+///
+/// | Extension | Format |
+/// | --- | --- |
+/// | `.nii` | NIfTI-1 |
+/// | `.nii.gz` | NIfTI-1, gzipped |
+/// | `.nrrd` | NRRD, raw, attached |
+/// | `.nhdr` | NRRD, raw, with a detached `.raw` file beside it |
+/// | `.hdr` | Analyze 7.5 header, with an `.img` file beside it |
+///
+/// `dt` is the on-disk voxel type. Values are rounded and saturated into it.
+#[allow(clippy::case_sensitive_file_extension_comparisons)]
+pub fn write_image<T: Pixel>(path: impl AsRef<Path>, image: &Image<T>, dt: DataType) -> Result<()> {
+    let path = path.as_ref();
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    if name.ends_with(".nii.gz") {
+        fs::write(path, gzip(&nifti::encode(image, dt, 1)?)?)?;
+    } else if name.ends_with(".nii") {
+        fs::write(path, nifti::encode(image, dt, 1)?)?;
+    } else if name.ends_with(".nrrd") {
+        let mut bytes = nrrd::header(image, dt, None);
+        bytes.extend(nrrd::payload(image, dt));
+        fs::write(path, bytes)?;
+    } else if name.ends_with(".nhdr") {
+        let raw_path = path.with_extension("raw");
+        let raw_name = raw_path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        fs::write(path, nrrd::header(image, dt, Some(&raw_name)))?;
+        fs::write(&raw_path, nrrd::payload(image, dt))?;
+    } else if name.ends_with(".hdr") {
+        fs::write(path, analyze::header(image, dt)?)?;
+        fs::write(
+            path.with_extension("img"),
+            datatype::encode(dt, Endian::Little, image.data()),
+        )?;
+    } else {
+        return Err(Error::Unsupported(format!(
+            "unknown output extension for '{name}'"
+        )));
+    }
+    Ok(())
+}
+
+/// Writes an image as a NIfTI-2 file (`.nii` or `.nii.gz`). Use this for
+/// volumes with a dimension above 32767, which NIfTI-1 cannot store.
+#[allow(clippy::case_sensitive_file_extension_comparisons)]
+pub fn write_nifti2(path: impl AsRef<Path>, image: &Image<impl Pixel>, dt: DataType) -> Result<()> {
+    let path = path.as_ref();
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    let raw = nifti::encode(image, dt, 2)?;
+    if name.ends_with(".nii.gz") {
+        fs::write(path, gzip(&raw)?)?;
+    } else if name.ends_with(".nii") {
+        fs::write(path, raw)?;
+    } else {
+        return Err(Error::Unsupported(
+            "NIfTI-2 output must end in .nii or .nii.gz".into(),
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("tpt-io-{tag}-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn volume() -> Image<f32> {
+        let mut img =
+            Image::from_vec(&[5, 4, 3], (0..60).map(|v| v as f32 * 0.25).collect()).unwrap();
+        img.set_geometry(
+            Geometry::new(
+                vec![1.0, 1.25, 2.0],
+                vec![-10.0, 4.0, 2.0],
+                vec![1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        img
+    }
+
+    #[test]
+    fn every_path_format_round_trips() {
+        let dir = temp_dir("roundtrip");
+        let img = volume();
+        for name in ["vol.nii", "vol.nii.gz", "vol.nrrd", "vol.nhdr", "vol.hdr"] {
+            let path = dir.join(name);
+            write_image(&path, &img, DataType::F32).unwrap();
+            let back: Image<f32> = read_image(&path).unwrap();
+            assert_eq!(back.data(), img.data(), "{name}");
+            assert_eq!(back.shape(), img.shape(), "{name}");
+            let info = inspect(&path).unwrap();
+            assert_eq!(info.shape, vec![5, 4, 3], "{name}");
+            assert_eq!(info.geometry.spacing(), img.geometry().spacing(), "{name}");
+        }
+        assert!(inspect(dir.join("vol.nii.gz")).unwrap().gzip);
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn nifti2_round_trip_via_file() {
+        let dir = temp_dir("nifti2");
+        let path = dir.join("big.nii.gz");
+        let img = volume();
+        write_nifti2(&path, &img, DataType::F64).unwrap();
+        let info = inspect(&path).unwrap();
+        assert_eq!(info.format, Format::Nifti2);
+        let back: Image<f64> = read_image(&path).unwrap();
+        assert_eq!(back.shape(), img.shape());
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn in_memory_nifti_round_trip() {
+        let img = volume();
+        let bytes = nifti::encode(&img, DataType::F32, 1).unwrap();
+        let back: Image<f32> = read_image_bytes(&bytes).unwrap();
+        assert_eq!(back.data(), img.data());
+        let gz = gzip(&bytes).unwrap();
+        let back2: Image<f32> = read_image_bytes(&gz).unwrap();
+        assert_eq!(back2.data(), img.data());
+    }
+
+    #[test]
+    fn unknown_formats_are_rejected() {
+        let dir = temp_dir("reject");
+        let path = dir.join("junk.nii");
+        fs::write(&path, b"not an image at all, just text").unwrap();
+        assert!(read_image::<f32>(&path).is_err());
+        assert!(write_image(dir.join("x.tiff"), &volume(), DataType::F32).is_err());
+        fs::remove_dir_all(&dir).ok();
+    }
+}
