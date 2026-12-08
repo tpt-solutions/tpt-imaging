@@ -12,12 +12,26 @@ categories = ["science", "api-bindings"]
 publish = false
 
 [lib]
-name = "tpt_imaging"
+# The compiled module is `tpt_imaging._native`; the pure-Python package in
+# `python/tpt_imaging` re-exports it. The `#[pymodule]` function must match.
+name = "_native"
 crate-type = ["cdylib", "rlib"]
+
+[features]
+# Enabled by maturin (see pyproject.toml). Leave it off for `cargo build` and
+# `cargo test`, which then link against libpython instead of leaving symbols
+# unresolved.
+extension-module = ["pyo3/extension-module"]
 
 [dependencies]
 tpt-imaging-core = { path = "../../tpt-imaging-core", version = "0.1.0" }
-pyo3 = { version = "0.29", features = ["extension-module", "abi3-py38"] }
+tpt-imaging-io = { path = "../../tpt-imaging-io", version = "0.1.0" }
+tpt-imaging-process = { path = "../../tpt-imaging-process", version = "0.1.0" }
+tpt-imaging-mesh = { path = "../../tpt-imaging-mesh", version = "0.1.0" }
+# Both are MIT OR Apache-2.0 (pyo3) and BSD-2-Clause (numpy). Their MSRV is 1.83.
+# numpy 0.30 requires pyo3 0.30, so the pair is kept on 0.29.
+pyo3 = { version = "0.29", features = ["abi3-py39"] }
+numpy = "0.29"
 
 [lints]
 workspace = true

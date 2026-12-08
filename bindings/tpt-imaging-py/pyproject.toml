@@ -1,0 +1,31 @@
+[build-system]
+requires = ["maturin>=1.14,<2.0"]
+build-backend = "maturin"
+
+[project]
+name = "tpt-imaging"
+dynamic = ["version"]
+description = "Pure-Rust medical image I/O, filtering, registration and mesh extraction for Python"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT OR Apache-2.0" }
+authors = [{ name = "TPT Solutions" }]
+keywords = ["medical-imaging", "neuroimaging", "nifti", "nrrd", "registration", "mesh"]
+classifiers = [
+    "Programming Language :: Rust",
+    "Programming Language :: Python :: Implementation :: CPython",
+    "Programming Language :: Python :: 3",
+    "Topic :: Scientific/Engineering :: Medical Science Apps.",
+    "Typing :: Typed",
+]
+dependencies = ["numpy>=1.23"]
+
+[project.optional-dependencies]
+test = ["pytest>=7"]
+
+[tool.maturin]
+# The compiled module is tpt_imaging._native. The pure-Python package in
+# python/tpt_imaging re-exports it and ships the type stubs.
+module-name = "tpt_imaging._native"
+python-source = "python"
+features = ["extension-module"]
