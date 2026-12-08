@@ -1,0 +1,62 @@
+[package]
+name = "tpt-imaging-fuzz"
+version = "0.0.0"
+description = "cargo-fuzz harnesses for the tpt-imaging readers"
+publish = false
+edition = "2021"
+license = "MIT OR Apache-2.0"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+# MIT OR Apache-2.0. Needs a C++ toolchain and clang to build the libFuzzer runtime.
+libfuzzer-sys = "0.4"
+tpt-imaging-core = { path = "../tpt-imaging-core" }
+tpt-imaging-io = { path = "../tpt-imaging-io" }
+tpt-imaging-mesh = { path = "../tpt-imaging-mesh" }
+
+# Not part of the root workspace: `cargo test --workspace` ignores this crate.
+[workspace]
+
+[[bin]]
+name = "nifti_read"
+path = "fuzz_targets/nifti_read.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "nrrd_parse"
+path = "fuzz_targets/nrrd_parse.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "dicom_parse"
+path = "fuzz_targets/dicom_parse.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "mesh_stl"
+path = "fuzz_targets/mesh_stl.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "mesh_obj"
+path = "fuzz_targets/mesh_obj.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "mesh_ply"
+path = "fuzz_targets/mesh_ply.rs"
+test = false
+doc = false
+bench = false
