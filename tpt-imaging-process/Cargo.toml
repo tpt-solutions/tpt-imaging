@@ -1,0 +1,18 @@
+[package]
+name = "tpt-imaging-process"
+description = "N-D filtering, registration and segmentation for tpt-imaging"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+readme = "README.md"
+keywords = ["image-processing", "segmentation", "morphology", "filtering", "neuroimaging"]
+categories = ["science", "multimedia::images", "algorithms"]
+
+[dependencies]
+tpt-imaging-core.workspace = true
+libm.workspace = true
+
+[lints]
+workspace = true
