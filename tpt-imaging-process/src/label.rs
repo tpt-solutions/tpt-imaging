@@ -86,6 +86,15 @@ pub fn label_components<T: Pixel>(
 ///
 /// Returns a `u8` mask with 1 for foreground and filled holes, and 0 for
 /// background connected to the border.
+///
+/// ```
+/// use tpt_imaging_core::Image;
+/// use tpt_imaging_process::fill_holes;
+/// // A 3x3 ring of foreground with a background hole in the centre.
+/// let ring = Image::from_vec(&[3, 3], vec![1u8, 1, 1, 1, 0, 1, 1, 1, 1]).unwrap();
+/// let filled = fill_holes(&ring, |v| v > 0.5).unwrap();
+/// assert_eq!(filled.data(), &[1; 9]);
+/// ```
 pub fn fill_holes<T: Pixel>(img: &Image<T>, fg: impl Fn(f64) -> bool) -> Result<Image<u8>> {
     let shape = img.shape().to_vec();
     let strides = img.strides().to_vec();

@@ -6,6 +6,15 @@
 use core::fmt;
 
 /// Errors produced by core spatial operations.
+///
+/// ```
+/// use tpt_imaging_core::{Error, Image};
+/// let img = Image::new(&[2, 2], 0u8).unwrap();
+/// assert_eq!(
+///     img.get(&[2, 0]),
+///     Err(Error::IndexOutOfBounds { axis: 0, index: 2, size: 2 })
+/// );
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub enum Error {
@@ -80,4 +89,13 @@ impl fmt::Display for Error {
 impl core::error::Error for Error {}
 
 /// Result alias used throughout the core crate.
+///
+/// ```
+/// use tpt_imaging_core::{Image, Result};
+/// fn voxel_count(shape: &[usize]) -> Result<usize> {
+///     Ok(Image::new(shape, 0u8)?.len())
+/// }
+/// assert_eq!(voxel_count(&[3, 4]).unwrap(), 12);
+/// assert!(voxel_count(&[]).is_err());
+/// ```
 pub type Result<T> = core::result::Result<T, Error>;

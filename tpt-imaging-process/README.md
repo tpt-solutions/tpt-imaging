@@ -59,14 +59,13 @@ Notes on specific operations:
 
 ## Limitations
 
-Not yet implemented. The roadmap is tracked in the workspace `todo.md`:
-
-- Registration (rigid, affine, and non-linear)
-- Anisotropic diffusion (Perona-Malik, curvature flow)
-- Bilateral filtering
-- Histogram equalisation
-- `rayon` parallelism and `tpt-simd` kernels
-- Region growing and watershed segmentation
+- Registration optimises with derivative-free Nelder-Mead and has no voxel
+  subsampling yet. Transforms: translation, rigid, similarity and affine.
+  Metrics: MSE, MI (32-bin and Mattes), NMI and NCC.
+- `rayon` parallelism is available behind the optional `rayon` feature (off by
+  default). `tpt-simd` kernels are not implemented.
+- Curvature flow is serial.
+- Non-linear registration and watershed segmentation are not implemented.
 
 ## Dependencies
 

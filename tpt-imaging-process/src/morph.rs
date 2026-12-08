@@ -74,16 +74,40 @@ pub fn erode<T: Pixel>(img: &Image<T>, radius: usize, ball: bool) -> Result<Imag
 }
 
 /// Grey-scale dilation (local maximum).
+///
+/// ```
+/// use tpt_imaging_core::Image;
+/// use tpt_imaging_process::dilate;
+/// let img = Image::from_vec(&[5], vec![0u8, 0, 1, 0, 0]).unwrap();
+/// let out = dilate(&img, 1, false).unwrap();
+/// assert_eq!(out.data(), &[0, 1, 1, 1, 0]);
+/// ```
 pub fn dilate<T: Pixel>(img: &Image<T>, radius: usize, ball: bool) -> Result<Image<T>> {
     extremum(img, radius, ball, true)
 }
 
 /// Opening: erosion followed by dilation. Removes features smaller than the element.
+///
+/// ```
+/// use tpt_imaging_core::Image;
+/// use tpt_imaging_process::open;
+/// // A single-voxel speck is smaller than a radius-1 element, so it is removed.
+/// let img = Image::from_vec(&[7], vec![0u8, 1, 0, 0, 0, 0, 0]).unwrap();
+/// assert_eq!(open(&img, 1, false).unwrap().data(), &[0, 0, 0, 0, 0, 0, 0]);
+/// ```
 pub fn open<T: Pixel>(img: &Image<T>, radius: usize, ball: bool) -> Result<Image<T>> {
     dilate(&erode(img, radius, ball)?, radius, ball)
 }
 
 /// Closing: dilation followed by erosion. Fills gaps smaller than the element.
+///
+/// ```
+/// use tpt_imaging_core::Image;
+/// use tpt_imaging_process::close;
+/// // A one-voxel gap in a run of foreground is filled.
+/// let img = Image::from_vec(&[5], vec![1u8, 1, 0, 1, 1]).unwrap();
+/// assert_eq!(close(&img, 1, false).unwrap().data(), &[1, 1, 1, 1, 1]);
+/// ```
 pub fn close<T: Pixel>(img: &Image<T>, radius: usize, ball: bool) -> Result<Image<T>> {
     erode(&dilate(img, radius, ball)?, radius, ball)
 }

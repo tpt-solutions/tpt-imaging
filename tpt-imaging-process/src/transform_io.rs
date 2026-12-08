@@ -36,6 +36,17 @@ use crate::register::{param_count, Registration, TransformKind};
 const MAGIC: &str = "tpt-transform 1";
 
 /// A transform together with the family it was estimated in.
+///
+/// ```
+/// use tpt_imaging_core::Affine;
+/// use tpt_imaging_process::{SavedTransform, TransformKind};
+/// let saved = SavedTransform {
+///     kind: TransformKind::Translation,
+///     params: vec![0.5, 0.0],
+///     transform: Affine::new(2, vec![1.0, 0.0, 0.0, 1.0], vec![0.5, 0.0]).unwrap(),
+/// };
+/// assert_eq!(saved.transform.apply(&[1.0, 1.0]), vec![1.5, 1.0]);
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct SavedTransform {
     /// Transform family the parameters belong to.
@@ -48,6 +59,20 @@ pub struct SavedTransform {
 
 impl SavedTransform {
     /// Captures the result of [`register`](crate::register), which was run with `kind`.
+    ///
+    /// ```
+    /// use tpt_imaging_core::Affine;
+    /// use tpt_imaging_process::{Registration, SavedTransform, TransformKind};
+    /// let reg = Registration {
+    ///     params: vec![2.0, -1.0],
+    ///     transform: Affine::new(2, vec![1.0, 0.0, 0.0, 1.0], vec![2.0, -1.0]).unwrap(),
+    ///     cost: 0.1,
+    ///     evaluations: 40,
+    /// };
+    /// let saved = SavedTransform::from_registration(&reg, TransformKind::Translation);
+    /// assert_eq!(saved.kind, TransformKind::Translation);
+    /// assert_eq!(saved.params, reg.params);
+    /// ```
     pub fn from_registration(reg: &Registration, kind: TransformKind) -> Self {
         SavedTransform {
             kind,
@@ -77,6 +102,21 @@ pub fn save_transform(path: impl AsRef<Path>, saved: &SavedTransform) -> io::Res
 ///
 /// Returns an [`ErrorKind::InvalidData`] error for a wrong header, an unknown
 /// kind, a count that does not match the rank, or a non-finite number.
+///
+/// ```
+/// use tpt_imaging_core::Affine;
+/// use tpt_imaging_process::{load_transform, save_transform, SavedTransform, TransformKind};
+/// let saved = SavedTransform {
+///     kind: TransformKind::Translation,
+///     params: vec![1.0, -2.0],
+///     transform: Affine::new(2, vec![1.0, 0.0, 0.0, 1.0], vec![1.0, -2.0]).unwrap(),
+/// };
+/// let path = std::env::temp_dir().join("tpt_imaging_doc_load_transform.txt");
+/// save_transform(&path, &saved).unwrap();
+/// let back = load_transform(&path).unwrap();
+/// std::fs::remove_file(&path).unwrap();
+/// assert_eq!(back, saved);
+/// ```
 pub fn load_transform(path: impl AsRef<Path>) -> io::Result<SavedTransform> {
     decode(&fs::read_to_string(path)?)
 }

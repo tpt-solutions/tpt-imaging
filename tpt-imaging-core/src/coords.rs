@@ -18,6 +18,12 @@ pub struct Coords {
 
 impl Coords {
     /// Creates an iterator over `shape`. An empty shape or a zero-size axis yields nothing.
+    ///
+    /// ```
+    /// use tpt_imaging_core::Coords;
+    /// assert_eq!(Coords::new(&[3, 0]).count(), 0);
+    /// assert_eq!(Coords::new(&[2, 3]).count(), 6);
+    /// ```
     pub fn new(shape: &[usize]) -> Self {
         let next = if shape.is_empty() || shape.contains(&0) {
             None

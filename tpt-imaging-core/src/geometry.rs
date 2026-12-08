@@ -29,6 +29,14 @@ pub struct Geometry {
 
 impl Geometry {
     /// Creates a geometry after validating every component.
+    ///
+    /// ```
+    /// use tpt_imaging_core::Geometry;
+    /// let ok = Geometry::new(vec![1.0, 2.0], vec![0.0, 0.0], vec![1.0, 0.0, 0.0, 1.0]);
+    /// assert!(ok.is_ok());
+    /// let bad = Geometry::new(vec![1.0, -2.0], vec![0.0, 0.0], vec![1.0, 0.0, 0.0, 1.0]);
+    /// assert!(bad.is_err()); // negative spacing on axis 1
+    /// ```
     pub fn new(spacing: Vec<f64>, origin: Vec<f64>, direction: Vec<f64>) -> Result<Self> {
         let rank = spacing.len();
         if rank == 0 {
@@ -66,6 +74,13 @@ impl Geometry {
     }
 
     /// Unit spacing, zero origin, identity direction.
+    ///
+    /// ```
+    /// use tpt_imaging_core::Geometry;
+    /// let g = Geometry::identity(3).unwrap();
+    /// assert_eq!(g.spacing(), &[1.0, 1.0, 1.0]);
+    /// assert_eq!(g.origin(), &[0.0, 0.0, 0.0]);
+    /// ```
     pub fn identity(rank: usize) -> Result<Self> {
         Self::new(
             alloc::vec![1.0; rank],
@@ -95,6 +110,13 @@ impl Geometry {
     }
 
     /// Affine map from voxel indices to physical coordinates.
+    ///
+    /// ```
+    /// use tpt_imaging_core::Geometry;
+    /// let g = Geometry::new(vec![0.5, 0.5], vec![1.0, 2.0], vec![0.0, 1.0, 1.0, 0.0]).unwrap();
+    /// // Voxel (4, 2) lies at origin + swapped, scaled axes.
+    /// assert_eq!(g.voxel_to_physical().apply(&[4.0, 2.0]), vec![2.0, 4.0]);
+    /// ```
     pub fn voxel_to_physical(&self) -> Affine {
         let n = self.rank();
         let mut m = Vec::with_capacity(n * n);
@@ -109,6 +131,12 @@ impl Geometry {
     /// Affine map from physical coordinates to voxel indices.
     ///
     /// Returns [`Error::Singular`] only if the direction matrix is degenerate.
+    ///
+    /// ```
+    /// use tpt_imaging_core::Geometry;
+    /// let g = Geometry::new(vec![2.0], vec![10.0], vec![1.0]).unwrap();
+    /// assert_eq!(g.physical_to_voxel().unwrap().apply(&[14.0]), vec![2.0]);
+    /// ```
     pub fn physical_to_voxel(&self) -> Result<Affine> {
         self.voxel_to_physical().inverse()
     }

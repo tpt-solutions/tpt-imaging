@@ -1,6 +1,15 @@
 //! Out-of-bounds handling for sampling and filtering.
 
 /// What to return for voxel indices outside the image.
+///
+/// ```
+/// use tpt_imaging_core::{BorderPolicy, Image, Interpolator};
+/// let img = Image::from_vec(&[2], vec![4.0f64, 8.0]).unwrap();
+/// // Sampling just past the last voxel repeats it under `Clamp`.
+/// let clamped = img.sample(&[1.5], Interpolator::Nearest, BorderPolicy::Clamp);
+/// let zeroed = img.sample(&[1.5], Interpolator::Nearest, BorderPolicy::Zero);
+/// assert_eq!((clamped, zeroed), (8.0, 0.0));
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub enum BorderPolicy {
     /// Treat outside voxels as zero.

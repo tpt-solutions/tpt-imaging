@@ -8,6 +8,14 @@ use crate::image::Image;
 use crate::pixel::Pixel;
 
 /// Interpolation method for continuous-index sampling.
+///
+/// ```
+/// use tpt_imaging_core::{BorderPolicy, Image, Interpolator};
+/// let img = Image::from_vec(&[3], vec![0.0f64, 10.0, 0.0]).unwrap();
+/// let at = |m| img.sample(&[0.25], m, BorderPolicy::Clamp);
+/// assert_eq!(at(Interpolator::Nearest), 0.0);
+/// assert!((at(Interpolator::Linear) - 2.5).abs() < 1e-12);
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Interpolator {
     /// Value of the nearest voxel.

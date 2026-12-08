@@ -8,6 +8,15 @@ use crate::{fill_indexed, from_f64s, to_f64s};
 ///
 /// This is a direct implementation, costing `O((2r+1)^N)` work per voxel. It is
 /// fine for small radii. Out-of-range neighbours follow `border`.
+///
+/// ```
+/// use tpt_imaging_core::{BorderPolicy, Image};
+/// use tpt_imaging_process::median_filter;
+/// // The spike at index 1 is removed; edges use clamped neighbours.
+/// let img = Image::from_vec(&[5], vec![1.0f64, 100.0, 2.0, 3.0, 4.0]).unwrap();
+/// let out = median_filter(&img, 1, BorderPolicy::Clamp).unwrap();
+/// assert_eq!(out.data(), &[1.0, 2.0, 3.0, 3.0, 4.0]);
+/// ```
 pub fn median_filter<T: Pixel>(
     img: &Image<T>,
     radius: usize,

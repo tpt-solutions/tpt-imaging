@@ -61,4 +61,8 @@ pub use resample::resample;
 pub use transform::Affine;
 
 /// Version of this crate, as declared in `Cargo.toml`.
+///
+/// ```
+/// assert_eq!(tpt_imaging_core::VERSION, env!("CARGO_PKG_VERSION"));
+/// ```
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

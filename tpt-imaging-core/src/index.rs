@@ -8,6 +8,13 @@ use crate::error::{Error, Result};
 use crate::geometry::Geometry;
 
 /// Upper bound on the number of buckets a [`GridIndex`] may allocate.
+///
+/// ```
+/// use tpt_imaging_core::{Aabb, GridIndex, MAX_GRID_CELLS};
+/// let bounds = Aabb::new(vec![0.0, 0.0], vec![1.0e6, 1.0e6]).unwrap();
+/// assert!(GridIndex::new(bounds, 1.0).is_err());
+/// assert_eq!(MAX_GRID_CELLS, 1 << 24);
+/// ```
 pub const MAX_GRID_CELLS: usize = 1 << 24;
 
 /// An axis-aligned bounding box in physical (or any) coordinates.
@@ -27,6 +34,12 @@ pub struct Aabb {
 
 impl Aabb {
     /// Creates a box. Requires `min.len() == max.len()`, finite values, and `min <= max`.
+    ///
+    /// ```
+    /// use tpt_imaging_core::Aabb;
+    /// assert!(Aabb::new(vec![0.0], vec![1.0]).is_ok());
+    /// assert!(Aabb::new(vec![2.0], vec![1.0]).is_err());
+    /// ```
     pub fn new(min: Vec<f64>, max: Vec<f64>) -> Result<Self> {
         if min.len() != max.len() {
             return Err(Error::RankMismatch {
@@ -46,6 +59,14 @@ impl Aabb {
     }
 
     /// Smallest box containing all `points`. Returns `None` for an empty set.
+    ///
+    /// ```
+    /// use tpt_imaging_core::Aabb;
+    /// let pts = vec![vec![1.0, 5.0], vec![-2.0, 3.0], vec![0.0, 7.0]];
+    /// let bb = Aabb::of_points(&pts).unwrap().unwrap();
+    /// assert_eq!(bb.min(), &[-2.0, 3.0]);
+    /// assert_eq!(bb.max(), &[1.0, 7.0]);
+    /// ```
     pub fn of_points(points: &[Vec<f64>]) -> Option<Result<Self>> {
         let first = points.first()?;
         let mut min = first.clone();
@@ -92,6 +113,15 @@ impl Aabb {
     }
 
     /// Smallest box containing both inputs.
+    ///
+    /// ```
+    /// use tpt_imaging_core::Aabb;
+    /// let a = Aabb::new(vec![0.0, 0.0], vec![1.0, 1.0]).unwrap();
+    /// let b = Aabb::new(vec![3.0, -1.0], vec![4.0, 0.5]).unwrap();
+    /// let u = a.union(&b).unwrap();
+    /// assert_eq!(u.min(), &[0.0, -1.0]);
+    /// assert_eq!(u.max(), &[4.0, 1.0]);
+    /// ```
     pub fn union(&self, other: &Aabb) -> Result<Aabb> {
         if self.rank() != other.rank() {
             return Err(Error::RankMismatch {
@@ -112,6 +142,14 @@ impl Aabb {
 /// Physical bounding box of a voxel grid, measured between voxel centres.
 ///
 /// Computed from the corners of the grid, so it is exact for any orientation.
+///
+/// ```
+/// use tpt_imaging_core::{image_bounds, Geometry};
+/// let g = Geometry::new(vec![2.0, 1.0], vec![0.0, 0.0], vec![1.0, 0.0, 0.0, 1.0]).unwrap();
+/// let bb = image_bounds(&[4, 3], &g).unwrap();
+/// assert_eq!(bb.min(), &[0.0, 0.0]);
+/// assert_eq!(bb.max(), &[6.0, 2.0]);
+/// ```
 pub fn image_bounds(shape: &[usize], geometry: &Geometry) -> Result<Aabb> {
     if shape.len() != geometry.rank() {
         return Err(Error::RankMismatch {
@@ -160,6 +198,13 @@ impl GridIndex {
     ///
     /// Returns [`Error::CapacityExceeded`] if the grid would need more than
     /// [`MAX_GRID_CELLS`] buckets. Use a larger cell size in that case.
+    ///
+    /// ```
+    /// use tpt_imaging_core::{Aabb, GridIndex};
+    /// let bounds = Aabb::new(vec![0.0], vec![10.0]).unwrap();
+    /// assert!(GridIndex::new(bounds.clone(), 2.5).is_ok());
+    /// assert!(GridIndex::new(bounds, 0.0).is_err());
+    /// ```
     pub fn new(bounds: Aabb, cell: f64) -> Result<Self> {
         if !(cell.is_finite() && cell > 0.0) {
             return Err(Error::InvalidSpacing { axis: 0 });
@@ -214,6 +259,14 @@ impl GridIndex {
     }
 
     /// Inserts a point with an id.
+    ///
+    /// ```
+    /// use tpt_imaging_core::{Aabb, GridIndex};
+    /// let mut index = GridIndex::new(Aabb::new(vec![0.0], vec![4.0]).unwrap(), 1.0).unwrap();
+    /// index.insert(0, &[0.5]).unwrap();
+    /// assert_eq!(index.len(), 1);
+    /// assert!(index.insert(1, &[0.5, 0.5]).is_err()); // wrong rank
+    /// ```
     pub fn insert(&mut self, id: usize, point: &[f64]) -> Result<()> {
         if point.len() != self.bounds.rank() {
             return Err(Error::RankMismatch {
@@ -230,6 +283,15 @@ impl GridIndex {
     }
 
     /// Returns the ids of all points inside `query` (boundaries included).
+    ///
+    /// ```
+    /// use tpt_imaging_core::{Aabb, GridIndex};
+    /// let mut index = GridIndex::new(Aabb::new(vec![0.0], vec![10.0]).unwrap(), 1.0).unwrap();
+    /// index.insert(3, &[2.0]).unwrap();
+    /// index.insert(4, &[6.0]).unwrap();
+    /// let hits = index.query(&Aabb::new(vec![1.0], vec![2.0]).unwrap()).unwrap();
+    /// assert_eq!(hits, vec![3]);
+    /// ```
     pub fn query(&self, query: &Aabb) -> Result<Vec<usize>> {
         if query.rank() != self.bounds.rank() {
             return Err(Error::RankMismatch {

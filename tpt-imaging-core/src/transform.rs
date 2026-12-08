@@ -23,6 +23,14 @@ pub struct Affine {
 
 impl Affine {
     /// Creates a transform from a row-major `rank x rank` matrix and a translation.
+    ///
+    /// ```
+    /// use tpt_imaging_core::Affine;
+    /// // 90-degree rotation in 2-D, then a shift by (1, 0).
+    /// let t = Affine::new(2, vec![0.0, -1.0, 1.0, 0.0], vec![1.0, 0.0]).unwrap();
+    /// assert_eq!(t.apply(&[1.0, 0.0]), vec![1.0, 1.0]);
+    /// assert!(Affine::new(2, vec![1.0; 3], vec![0.0; 2]).is_err());
+    /// ```
     pub fn new(rank: usize, matrix: Vec<f64>, translation: Vec<f64>) -> Result<Self> {
         if rank == 0 {
             return Err(Error::EmptyShape);
@@ -54,6 +62,12 @@ impl Affine {
     }
 
     /// The identity transform over `rank` dimensions.
+    ///
+    /// ```
+    /// use tpt_imaging_core::Affine;
+    /// let id = Affine::identity(3).unwrap();
+    /// assert_eq!(id.apply(&[1.0, 2.0, 3.0]), vec![1.0, 2.0, 3.0]);
+    /// ```
     pub fn identity(rank: usize) -> Result<Self> {
         Self::new(rank, identity_matrix(rank), vec![0.0; rank])
     }
@@ -78,6 +92,12 @@ impl Affine {
     /// # Panics
     ///
     /// Panics if `point.len() != self.rank()`.
+    ///
+    /// ```
+    /// use tpt_imaging_core::Affine;
+    /// let scale = Affine::new(2, vec![2.0, 0.0, 0.0, 3.0], vec![0.0, 1.0]).unwrap();
+    /// assert_eq!(scale.apply(&[1.0, 1.0]), vec![2.0, 4.0]);
+    /// ```
     pub fn apply(&self, point: &[f64]) -> Vec<f64> {
         assert_eq!(
             point.len(),
@@ -101,6 +121,14 @@ impl Affine {
     /// # Panics
     ///
     /// Panics if the two transforms have different ranks.
+    ///
+    /// ```
+    /// use tpt_imaging_core::Affine;
+    /// let shift = Affine::new(1, vec![1.0], vec![2.0]).unwrap();
+    /// let double = Affine::new(1, vec![2.0], vec![0.0]).unwrap();
+    /// // shift(double(x)) = 2x + 2
+    /// assert_eq!(shift.compose(&double).apply(&[3.0]), vec![8.0]);
+    /// ```
     #[must_use]
     pub fn compose(&self, other: &Affine) -> Affine {
         assert_eq!(self.rank, other.rank, "transforms must have equal rank");
@@ -126,6 +154,14 @@ impl Affine {
     /// Returns the inverse transform.
     ///
     /// Returns [`Error::Singular`] if the linear part is not invertible.
+    ///
+    /// ```
+    /// use tpt_imaging_core::{Affine, Error};
+    /// let t = Affine::new(1, vec![4.0], vec![2.0]).unwrap();
+    /// assert_eq!(t.inverse().unwrap().apply(&[10.0]), vec![2.0]);
+    /// let flat = Affine::new(1, vec![0.0], vec![0.0]).unwrap();
+    /// assert_eq!(flat.inverse(), Err(Error::Singular));
+    /// ```
     pub fn inverse(&self) -> Result<Affine> {
         let n = self.rank;
         let inv = invert_matrix(n, &self.matrix)?;

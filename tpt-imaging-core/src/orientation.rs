@@ -77,6 +77,18 @@ pub fn orientation_code(geometry: &Geometry) -> Result<String> {
 ///
 /// Returns [`Error::InvalidDirection`] if `target` is not a valid three-letter
 /// code with one letter per world axis.
+///
+/// ```
+/// use tpt_imaging_core::{orientation_code, reorient, Geometry, Image};
+/// let mut img = Image::from_vec(&[2, 1, 1], vec![1u8, 2]).unwrap();
+/// img.set_geometry(Geometry::new(vec![1.0; 3], vec![0.0; 3], vec![
+///     -1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0,
+/// ]).unwrap()).unwrap();
+/// assert_eq!(orientation_code(img.geometry()).unwrap(), "LAS");
+/// let ras = reorient(&img, "RAS").unwrap();
+/// assert_eq!(ras.data(), &[2, 1]);
+/// assert_eq!(orientation_code(ras.geometry()).unwrap(), "RAS");
+/// ```
 pub fn reorient<T: Pixel>(image: &Image<T>, target: &str) -> Result<Image<T>> {
     if image.rank() != 3 {
         return Err(Error::RankMismatch {

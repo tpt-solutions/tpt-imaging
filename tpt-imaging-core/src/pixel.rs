@@ -6,6 +6,14 @@ use core::fmt::Debug;
 ///
 /// Every conversion goes through `f64`, which is enough precision for the
 /// integer and single-precision types supported here.
+///
+/// ```
+/// use tpt_imaging_core::{Image, Pixel};
+/// assert_eq!(u8::from_f64(254.6), 255);
+/// assert_eq!(u8::from_f64(-1.0), 0);
+/// let bright = Image::from_vec(&[2], vec![100u16, 65535]).unwrap();
+/// assert_eq!(bright.map(|v| v.to_f64() / 2.0).data(), &[50.0, 32767.5]);
+/// ```
 pub trait Pixel: Copy + Default + PartialEq + Debug + Send + Sync + 'static {
     /// Converts the element to `f64`.
     fn to_f64(self) -> f64;
@@ -59,6 +67,14 @@ impl Pixel for f64 {
 ///
 /// Its scalar value (used by filters and thresholds) is the ITU-R BT.601
 /// luminance. Converting a scalar back produces a grey pixel.
+///
+/// ```
+/// use tpt_imaging_core::{Image, Rgb8};
+/// let red = Rgb8 { r: 255, g: 0, b: 0 };
+/// let img = Image::from_vec(&[1], vec![red]).unwrap();
+/// let grey: Image<Rgb8> = img.cast();
+/// assert_eq!(grey.get(&[0]).unwrap(), Rgb8 { r: 76, g: 76, b: 76 });
+/// ```
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct Rgb8 {
     /// Red channel.

@@ -107,6 +107,14 @@ pub fn gaussian_smooth<T: Pixel>(
 }
 
 /// Box (mean) filter with the given radius on every axis.
+///
+/// ```
+/// use tpt_imaging_core::{BorderPolicy, Image};
+/// use tpt_imaging_process::mean_filter;
+/// let img = Image::from_vec(&[3], vec![0.0f64, 3.0, 0.0]).unwrap();
+/// let out = mean_filter(&img, 1, BorderPolicy::Zero).unwrap();
+/// assert_eq!(out.data(), &[1.0, 1.0, 1.0]);
+/// ```
 pub fn mean_filter<T: Pixel>(
     img: &Image<T>,
     radius: usize,
@@ -170,6 +178,14 @@ pub fn gaussian_derivative<T: Pixel>(
 /// Central-difference gradient magnitude in voxel units.
 ///
 /// Returns `f64` values because gradients can be negative and fractional.
+///
+/// ```
+/// use tpt_imaging_core::{BorderPolicy, Image};
+/// use tpt_imaging_process::gradient_magnitude;
+/// let ramp = Image::from_vec(&[5], vec![0.0f64, 2.0, 4.0, 6.0, 8.0]).unwrap();
+/// let g = gradient_magnitude(&ramp, BorderPolicy::Clamp).unwrap();
+/// assert!((g.data()[2] - 2.0).abs() < 1e-12);
+/// ```
 pub fn gradient_magnitude<T: Pixel>(img: &Image<T>, border: BorderPolicy) -> Result<Image<f64>> {
     let src = to_f64s(img);
     let d = [-0.5, 0.0, 0.5];
@@ -187,6 +203,15 @@ pub fn gradient_magnitude<T: Pixel>(img: &Image<T>, border: BorderPolicy) -> Res
 }
 
 /// Discrete Laplacian (sum of second differences) in voxel units.
+///
+/// ```
+/// use tpt_imaging_core::{BorderPolicy, Image};
+/// use tpt_imaging_process::laplacian;
+/// // Second difference of x^2 is 2 everywhere.
+/// let parab = Image::from_vec(&[5], vec![0.0f64, 1.0, 4.0, 9.0, 16.0]).unwrap();
+/// let l = laplacian(&parab, BorderPolicy::Clamp).unwrap();
+/// assert!((l.data()[2] - 2.0).abs() < 1e-12);
+/// ```
 pub fn laplacian<T: Pixel>(img: &Image<T>, border: BorderPolicy) -> Result<Image<f64>> {
     let src = to_f64s(img);
     let d2 = [1.0, -2.0, 1.0];

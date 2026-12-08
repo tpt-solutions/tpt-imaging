@@ -34,6 +34,14 @@ pub fn rescale<T: Pixel, U: Pixel>(img: &Image<T>, out_min: f64, out_max: f64) -
 }
 
 /// Binary threshold: 1 where `lo <= value <= hi`, otherwise 0.
+///
+/// ```
+/// use tpt_imaging_core::Image;
+/// use tpt_imaging_process::threshold;
+/// let img = Image::from_vec(&[4], vec![1u16, 5, 9, 12]).unwrap();
+/// let mask = threshold(&img, 5.0, 10.0).unwrap();
+/// assert_eq!(mask.data(), &[0, 1, 1, 0]);
+/// ```
 pub fn threshold<T: Pixel>(img: &Image<T>, lo: f64, hi: f64) -> Result<Image<u8>> {
     let data: Vec<u8> = to_f64s(img)
         .into_iter()
@@ -49,6 +57,15 @@ pub fn threshold<T: Pixel>(img: &Image<T>, lo: f64, hi: f64) -> Result<Image<u8>
 /// Uses a 256-bin histogram over the image range, so the result is accurate to
 /// about one bin width. Returns the lower edge of the first bin in the upper class.
 /// A constant image returns its single value.
+///
+/// ```
+/// use tpt_imaging_core::Image;
+/// use tpt_imaging_process::{otsu_threshold, threshold};
+/// let img = Image::from_vec(&[6], vec![0.0f32, 1.0, 0.5, 10.0, 9.0, 10.0]).unwrap();
+/// let t = otsu_threshold(&img);
+/// let mask = threshold(&img, t, f64::MAX).unwrap();
+/// assert_eq!(mask.data(), &[0, 0, 0, 1, 1, 1]);
+/// ```
 pub fn otsu_threshold<T: Pixel>(img: &Image<T>) -> f64 {
     const BINS: usize = 256;
     let v = to_f64s(img);

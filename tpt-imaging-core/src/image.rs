@@ -32,6 +32,15 @@ fn validate_shape(shape: &[usize]) -> Result<usize> {
 }
 
 /// An owned N-dimensional image with physical geometry.
+///
+/// ```
+/// use tpt_imaging_core::Image;
+/// let mut img = Image::new(&[3, 2], 0.0f32).unwrap();
+/// img.set(&[2, 1], 5.0).unwrap();
+/// assert_eq!(img.rank(), 2);
+/// assert_eq!(img.len(), 6);
+/// assert_eq!(img.get(&[2, 1]).unwrap(), 5.0);
+/// ```
 #[derive(Debug, Clone, PartialEq)]
 pub struct Image<T: Pixel> {
     shape: Vec<usize>,
@@ -114,6 +123,13 @@ impl<T: Pixel> Image<T> {
     }
 
     /// Replaces the physical geometry. Its rank must match the image.
+    ///
+    /// ```
+    /// use tpt_imaging_core::{Geometry, Image};
+    /// let mut img = Image::new(&[4, 4], 0u8).unwrap();
+    /// img.set_geometry(Geometry::new(vec![0.5, 0.5], vec![0.0, 0.0], vec![1.0, 0.0, 0.0, 1.0]).unwrap()).unwrap();
+    /// assert_eq!(img.geometry().spacing(), &[0.5, 0.5]);
+    /// ```
     pub fn set_geometry(&mut self, geometry: Geometry) -> Result<()> {
         if geometry.rank() != self.rank() {
             return Err(Error::RankMismatch {
@@ -136,21 +152,47 @@ impl<T: Pixel> Image<T> {
     }
 
     /// Consumes the image and returns its flat buffer.
+    ///
+    /// ```
+    /// use tpt_imaging_core::Image;
+    /// let img = Image::from_vec(&[2], vec![7u16, 9]).unwrap();
+    /// assert_eq!(img.into_vec(), vec![7, 9]);
+    /// ```
     pub fn into_vec(self) -> Vec<T> {
         self.data
     }
 
     /// Converts a voxel index to a flat offset, checking every axis.
+    ///
+    /// ```
+    /// use tpt_imaging_core::Image;
+    /// let img = Image::new(&[3, 2], 0u8).unwrap();
+    /// assert_eq!(img.offset_of(&[1, 1]).unwrap(), 4);
+    /// assert!(img.offset_of(&[3, 0]).is_err());
+    /// ```
     pub fn offset_of(&self, index: &[usize]) -> Result<usize> {
         offset_checked(&self.shape, &self.strides, index)
     }
 
     /// Returns the voxel at `index`.
+    ///
+    /// ```
+    /// use tpt_imaging_core::Image;
+    /// let img = Image::from_vec(&[2, 2], vec![1u8, 2, 3, 4]).unwrap();
+    /// assert_eq!(img.get(&[1, 1]).unwrap(), 4);
+    /// ```
     pub fn get(&self, index: &[usize]) -> Result<T> {
         Ok(self.data[self.offset_of(index)?])
     }
 
     /// Sets the voxel at `index`.
+    ///
+    /// ```
+    /// use tpt_imaging_core::Image;
+    /// let mut img = Image::new(&[2, 2], 0i16).unwrap();
+    /// img.set(&[0, 1], -3).unwrap();
+    /// assert_eq!(img.data(), &[0, 0, -3, 0]);
+    /// ```
     pub fn set(&mut self, index: &[usize], value: T) -> Result<()> {
         let off = self.offset_of(index)?;
         self.data[off] = value;
@@ -158,6 +200,13 @@ impl<T: Pixel> Image<T> {
     }
 
     /// Borrowed view of the whole image.
+    ///
+    /// ```
+    /// use tpt_imaging_core::Image;
+    /// let img = Image::from_vec(&[2, 2], vec![1u8, 2, 3, 4]).unwrap();
+    /// let view = img.view();
+    /// assert_eq!(view.get(&[0, 1]).unwrap(), 3);
+    /// ```
     pub fn view(&self) -> ImageView<'_, T> {
         ImageView {
             data: &self.data,
@@ -189,11 +238,25 @@ impl<T: Pixel> Image<T> {
     /// Copies a sub-volume starting at `start` with extent `size`.
     ///
     /// The geometry is updated so that voxel positions are unchanged.
+    ///
+    /// ```
+    /// use tpt_imaging_core::Image;
+    /// let img = Image::from_vec(&[3, 2], vec![1u8, 2, 3, 4, 5, 6]).unwrap();
+    /// let sub = img.crop(&[1, 1], &[2, 1]).unwrap();
+    /// assert_eq!(sub.data(), &[5, 6]);
+    /// ```
     pub fn crop(&self, start: &[usize], size: &[usize]) -> Result<Image<T>> {
         self.view().sub_view(start, size)?.to_image()
     }
 
     /// Applies `f` to every voxel, keeping the geometry.
+    ///
+    /// ```
+    /// use tpt_imaging_core::Image;
+    /// let img = Image::from_vec(&[3], vec![1.0f64, 2.0, 3.0]).unwrap();
+    /// let doubled = img.map(|v| (v * 2.0) as u32);
+    /// assert_eq!(doubled.data(), &[2, 4, 6]);
+    /// ```
     pub fn map<U: Pixel>(&self, f: impl Fn(T) -> U) -> Image<U> {
         Image {
             shape: self.shape.clone(),
@@ -204,6 +267,15 @@ impl<T: Pixel> Image<T> {
     }
 
     /// Converts to another pixel type through `f64`, keeping the geometry.
+    ///
+    /// Integer targets round and saturate, as in [`Pixel::from_f64`].
+    ///
+    /// ```
+    /// use tpt_imaging_core::Image;
+    /// let img = Image::from_vec(&[2], vec![1.6f32, 300.0]).unwrap();
+    /// let bytes: Image<u8> = img.cast();
+    /// assert_eq!(bytes.data(), &[2, 255]);
+    /// ```
     pub fn cast<U: Pixel>(&self) -> Image<U> {
         self.map(|v| U::from_f64(v.to_f64()))
     }
@@ -234,6 +306,14 @@ pub(crate) fn offset_checked(shape: &[usize], strides: &[usize], index: &[usize]
 /// A borrowed, strided view of an image or sub-volume.
 ///
 /// Views share the parent's buffer, so creating one does not copy voxels.
+///
+/// ```
+/// use tpt_imaging_core::Image;
+/// let img = Image::from_vec(&[4, 1], vec![10u8, 20, 30, 40]).unwrap();
+/// let tail = img.view().sub_view(&[2, 0], &[2, 1]).unwrap();
+/// assert_eq!(tail.get(&[0, 0]).unwrap(), 30);
+/// assert_eq!(tail.to_image().unwrap().data(), &[30, 40]);
+/// ```
 #[derive(Debug, Clone)]
 pub struct ImageView<'a, T: Pixel> {
     data: &'a [T],
@@ -261,6 +341,13 @@ impl<'a, T: Pixel> ImageView<'a, T> {
     }
 
     /// Borrows a sub-volume of this view. No voxels are copied.
+    ///
+    /// ```
+    /// use tpt_imaging_core::Image;
+    /// let img = Image::from_vec(&[3, 3], (0..9u8).collect()).unwrap();
+    /// let centre = img.view().sub_view(&[1, 1], &[1, 1]).unwrap();
+    /// assert_eq!(centre.get(&[0, 0]).unwrap(), 4);
+    /// ```
     pub fn sub_view(&self, start: &[usize], size: &[usize]) -> Result<ImageView<'a, T>> {
         check_box(&self.shape, start, size)?;
         Ok(ImageView {
@@ -273,6 +360,13 @@ impl<'a, T: Pixel> ImageView<'a, T> {
     }
 
     /// Copies the view into an owned image.
+    ///
+    /// ```
+    /// use tpt_imaging_core::Image;
+    /// let img = Image::from_vec(&[2, 2], vec![1u8, 2, 3, 4]).unwrap();
+    /// let copy = img.view().to_image().unwrap();
+    /// assert_eq!(copy, img);
+    /// ```
     pub fn to_image(&self) -> Result<Image<T>> {
         let total: usize = self.shape.iter().product();
         let mut data = Vec::with_capacity(total);
@@ -330,6 +424,16 @@ fn box_geometry(geometry: &Geometry, start: &[usize]) -> Result<Geometry> {
 ///
 /// The view borrows the parent's buffer exclusively, so writes go straight to
 /// the image. Sub-views borrow from this view and cannot outlive it.
+///
+/// ```
+/// use tpt_imaging_core::Image;
+/// let mut img = Image::new(&[3, 1], 0u8).unwrap();
+/// {
+///     let mut view = img.view_mut();
+///     view.set(&[2, 0], 7).unwrap();
+/// }
+/// assert_eq!(img.data(), &[0, 0, 7]);
+/// ```
 #[derive(Debug)]
 pub struct ImageViewMut<'a, T: Pixel> {
     data: &'a mut [T],
@@ -357,6 +461,13 @@ impl<T: Pixel> ImageViewMut<'_, T> {
     }
 
     /// Sets the voxel at `index`, relative to the view's origin.
+    ///
+    /// ```
+    /// use tpt_imaging_core::Image;
+    /// let mut img = Image::new(&[4], 0u8).unwrap();
+    /// img.view_mut().sub_view_mut(&[1], &[2]).unwrap().set(&[1], 5).unwrap();
+    /// assert_eq!(img.data(), &[0, 0, 5, 0]);
+    /// ```
     pub fn set(&mut self, index: &[usize], value: T) -> Result<()> {
         let off = offset_checked(&self.shape, &self.strides, index)?;
         self.data[self.offset + off] = value;
@@ -364,6 +475,14 @@ impl<T: Pixel> ImageViewMut<'_, T> {
     }
 
     /// Read-only view of the same voxels.
+    ///
+    /// ```
+    /// use tpt_imaging_core::Image;
+    /// let mut img = Image::from_vec(&[2], vec![1u8, 2]).unwrap();
+    /// let mut view = img.view_mut();
+    /// view.set(&[0], 9).unwrap();
+    /// assert_eq!(view.as_view().get(&[0]).unwrap(), 9);
+    /// ```
     pub fn as_view(&self) -> ImageView<'_, T> {
         ImageView {
             data: self.data,
@@ -375,6 +494,14 @@ impl<T: Pixel> ImageViewMut<'_, T> {
     }
 
     /// Borrows a mutable sub-volume of this view. No voxels are copied.
+    ///
+    /// ```
+    /// use tpt_imaging_core::Image;
+    /// let mut img = Image::new(&[2, 2], 0u8).unwrap();
+    /// let mut view = img.view_mut();
+    /// view.sub_view_mut(&[0, 1], &[2, 1]).unwrap().set(&[1, 0], 6).unwrap();
+    /// assert_eq!(img.data(), &[0, 0, 0, 6]);
+    /// ```
     pub fn sub_view_mut(&mut self, start: &[usize], size: &[usize]) -> Result<ImageViewMut<'_, T>> {
         check_box(&self.shape, start, size)?;
         Ok(ImageViewMut {
@@ -387,6 +514,13 @@ impl<T: Pixel> ImageViewMut<'_, T> {
     }
 
     /// Copies the view into an owned image.
+    ///
+    /// ```
+    /// use tpt_imaging_core::Image;
+    /// let mut img = Image::from_vec(&[2, 1], vec![1u8, 2]).unwrap();
+    /// let copy = img.view_mut().to_image().unwrap();
+    /// assert_eq!(copy.data(), &[1, 2]);
+    /// ```
     pub fn to_image(&self) -> Result<Image<T>> {
         self.as_view().to_image()
     }

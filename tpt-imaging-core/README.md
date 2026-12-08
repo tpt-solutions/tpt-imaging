@@ -93,10 +93,9 @@ Full API reference: `cargo doc -p tpt-imaging-core --open`.
 ## Limits
 
 - Grid indexes are capped at `MAX_GRID_CELLS` (2^24 cells) to bound memory use.
-- Only `Image` (owned) and `ImageView` (immutable) exist. A mutable view type is
-  not yet implemented.
-- Some public items still lack rustdoc examples (for example `GridIndex`, `Aabb`,
-  and the phantom functions).
+- `Image` (owned), `ImageView` (immutable) and `ImageViewMut` (mutable) exist.
+- Trivial accessors (such as `rank`, `shape` and `spacing`) have no rustdoc
+  example; the other public items do.
 
 ## Status
 

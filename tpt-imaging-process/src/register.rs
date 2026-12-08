@@ -12,9 +12,9 @@
 //! Parzen window with a cubic B-spline kernel and a configurable bin count;
 //! normalised mutual information; and correlation.
 //!
-//! Limitation: every voxel of each pyramid level is evaluated on every step.
-//! Large volumes are slow until subsampling is added. The `rayon` feature
-//! splits the per-sample work across threads.
+//! Limitation: every voxel of each pyramid level is evaluated on every metric
+//! evaluation, and there is no voxel subsampling yet, so large volumes are
+//! slow. The `rayon` feature splits the per-sample work across threads.
 
 use tpt_imaging_core::{
     resample, Affine, BorderPolicy, Coords, Error, Geometry, Image, Interpolator, Pixel, Result,
@@ -23,6 +23,11 @@ use tpt_imaging_core::{
 use crate::{gaussian_smooth, map_indexed, to_f64s};
 
 /// Which family of transforms to search over.
+///
+/// ```
+/// use tpt_imaging_process::TransformKind;
+/// assert_eq!(TransformKind::default(), TransformKind::Rigid);
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum TransformKind {
     /// Translation only (`rank` parameters).
@@ -40,6 +45,13 @@ pub enum TransformKind {
 }
 
 /// Similarity measure to minimise.
+///
+/// ```
+/// use tpt_imaging_process::Metric;
+/// assert_eq!(Metric::default(), Metric::MeanSquares);
+/// let mattes = Metric::MattesMutualInformation { bins: 24 };
+/// assert_ne!(mattes, Metric::MutualInformation);
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Metric {
     /// Mean of squared intensity differences over the overlap.
@@ -62,6 +74,20 @@ pub enum Metric {
 }
 
 /// Settings for [`register`].
+///
+/// Start from [`Default::default`] and override the fields you need.
+///
+/// ```
+/// use tpt_imaging_process::{Metric, RegistrationOptions, TransformKind};
+/// let options = RegistrationOptions {
+///     transform: TransformKind::Affine,
+///     metric: Metric::NormalizedCrossCorrelation,
+///     shrink: vec![4, 2, 1],
+///     ..Default::default()
+/// };
+/// assert_eq!(options.max_iterations, 300);
+/// assert!(options.centre_init);
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct RegistrationOptions {
     /// Transform family.
@@ -100,6 +126,20 @@ impl Default for RegistrationOptions {
 ///   applied as `Rz * Ry * Rx`);
 /// - similarity: `t`, the rotation angles, then `ln(scale)`;
 /// - affine: `t`, then the `rank x rank` linear map in row-major order.
+///
+/// ```
+/// use tpt_imaging_core::{Coords, Image};
+/// use tpt_imaging_process::{register, RegistrationOptions};
+/// let data: Vec<f64> = Coords::new(&[16, 16])
+///     .map(|i| (i[0] + 2 * i[1]) as f64)
+///     .collect();
+/// let img = Image::from_vec(&[16, 16], data).unwrap();
+/// // Default options: rigid family, so 2 translations and 1 rotation.
+/// let reg = register(&img, &img, &RegistrationOptions::default()).unwrap();
+/// assert_eq!(reg.params.len(), 3);
+/// assert_eq!(reg.transform.rank(), 2);
+/// assert!(reg.evaluations > 0);
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct Registration {
     /// Parameters of the chosen family, as described above.
@@ -729,6 +769,29 @@ pub fn register<T: Pixel, U: Pixel>(
 ///
 /// Each fixed voxel is mapped to moving space and sampled with `method`.
 /// Samples outside the moving image take `border`'s value.
+///
+/// ```
+/// use tpt_imaging_core::{Affine, BorderPolicy, Image, Interpolator};
+/// use tpt_imaging_process::{apply_registration, Registration};
+/// let img = Image::from_vec(&[3], vec![1.0f64, 2.0, 3.0]).unwrap();
+/// // The identity transform resamples the moving image unchanged.
+/// let reg = Registration {
+///     params: vec![0.0],
+///     transform: Affine::identity(1).unwrap(),
+///     cost: 0.0,
+///     evaluations: 0,
+/// };
+/// let out = apply_registration(
+///     &img,
+///     img.shape(),
+///     img.geometry(),
+///     &reg,
+///     Interpolator::Linear,
+///     BorderPolicy::Zero,
+/// )
+/// .unwrap();
+/// assert_eq!(out.data(), img.data());
+/// ```
 pub fn apply_registration<U: Pixel>(
     moving: &Image<U>,
     shape: &[usize],

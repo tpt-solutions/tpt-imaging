@@ -2,12 +2,13 @@
 //! distance transforms and intensity operations.
 //!
 //! Every filter takes an [`Image`] of any [`Pixel`] type and returns a new
-//! image. Calculations run in `f64`. Results keep the input geometry.
+//! image. Calculations run in `f64`. Results keep the input geometry, except
+//! where the shape changes (as in [`pad`], which moves the origin instead).
 //!
 //! Registration supports translation, rigid, similarity and affine transforms,
 //! with saved transforms in a plain-text format (see [`save_transform`]).
 //! The optional `rayon` feature parallelises the per-voxel loops; results are
-//! identical with and without it. `tpt-simd` kernels are not yet implemented.
+//! identical with and without it. SIMD kernels are not implemented yet.
 
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
