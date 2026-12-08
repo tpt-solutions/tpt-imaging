@@ -11,7 +11,7 @@
 //! The crate is built around:
 //!
 //! - [`Image`], an owned N-D voxel grid with physical [`Geometry`]
-//! - [`ImageView`], a borrowed sub-volume
+//! - [`ImageView`] and [`ImageViewMut`], borrowed sub-volumes
 //! - [`Affine`] transforms and [`orientation_code`] / [`reorient`]
 //! - [`Interpolator`] and [`BorderPolicy`] for sampling and [`resample`]
 //! - [`GridIndex`] and [`Aabb`] for spatial queries
@@ -52,7 +52,7 @@ pub use border::BorderPolicy;
 pub use coords::Coords;
 pub use error::{Error, Result};
 pub use geometry::Geometry;
-pub use image::{Image, ImageView};
+pub use image::{Image, ImageView, ImageViewMut};
 pub use index::{image_bounds, Aabb, GridIndex, MAX_GRID_CELLS};
 pub use interp::Interpolator;
 pub use orientation::{orientation_code, reorient};

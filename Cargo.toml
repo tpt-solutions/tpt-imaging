@@ -34,6 +34,9 @@ clap = { version = "4.5", features = ["derive"] }
 byteorder = "1.5"
 flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
 proptest = { version = "1.9", default-features = false, features = ["std"] }
+# MIT OR Apache-2.0. Used only by the optional `mmap` feature of tpt-imaging-io.
+memmap2 = "0.9"
+rayon = "1.10"
 
 # Internal crates
 tpt-imaging-core = { path = "tpt-imaging-core", version = "0.1.0" }
