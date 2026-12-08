@@ -2,7 +2,7 @@
 
 use tpt_imaging_core::{BorderPolicy, Image, Pixel, Result};
 
-use crate::{from_f64s, to_f64s};
+use crate::{fill_indexed, from_f64s, to_f64s};
 
 /// Convolves `src` along one axis with an odd-length kernel centred on each voxel.
 ///
@@ -20,20 +20,24 @@ pub(crate) fn convolve_axis(
     let r = (kernel.len() / 2) as isize;
     let fill = border.fill_value();
     let mut out = vec![0.0; src.len()];
-    for (lin, o) in out.iter_mut().enumerate() {
-        let c = (lin / stride) % n;
-        let base = lin - c * stride;
-        let mut acc = 0.0;
-        for (j, &w) in kernel.iter().enumerate() {
-            let pos = c as isize + j as isize - r;
-            let v = match border.resolve(pos, n) {
-                Some(p) => src[base + p * stride],
-                None => fill,
-            };
-            acc += w * v;
-        }
-        *o = acc;
-    }
+    fill_indexed(
+        &mut out,
+        || (),
+        |(), lin| {
+            let c = (lin / stride) % n;
+            let base = lin - c * stride;
+            let mut acc = 0.0;
+            for (j, &w) in kernel.iter().enumerate() {
+                let pos = c as isize + j as isize - r;
+                let v = match border.resolve(pos, n) {
+                    Some(p) => src[base + p * stride],
+                    None => fill,
+                };
+                acc += w * v;
+            }
+            acc
+        },
+    );
     out
 }
 

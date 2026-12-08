@@ -2,7 +2,7 @@
 
 use tpt_imaging_core::{BorderPolicy, Coords, Image, Pixel, Result};
 
-use crate::{from_f64s, to_f64s};
+use crate::{fill_indexed, from_f64s, to_f64s};
 
 /// Median filter over a cubic neighbourhood of the given radius.
 ///
@@ -20,27 +20,30 @@ pub fn median_filter<T: Pixel>(
         .map(|c| c.iter().map(|&i| i as isize - radius as isize).collect())
         .collect();
     let mut out = vec![0.0; src.len()];
-    let mut window = Vec::with_capacity(offs.len());
-    for (lin, o) in out.iter_mut().enumerate() {
-        let coords: Vec<usize> = (0..shape.len())
-            .map(|k| (lin / strides[k]) % shape[k])
-            .collect();
-        window.clear();
-        for d in &offs {
-            let mut off = 0;
-            let mut ok = true;
-            for k in 0..shape.len() {
-                let Some(p) = border.resolve(coords[k] as isize + d[k], shape[k]) else {
-                    ok = false;
-                    break;
-                };
-                off += p * strides[k];
+    fill_indexed(
+        &mut out,
+        || Vec::with_capacity(offs.len()),
+        |window: &mut Vec<f64>, lin| {
+            let coords: Vec<usize> = (0..shape.len())
+                .map(|k| (lin / strides[k]) % shape[k])
+                .collect();
+            window.clear();
+            for d in &offs {
+                let mut off = 0;
+                let mut ok = true;
+                for k in 0..shape.len() {
+                    let Some(p) = border.resolve(coords[k] as isize + d[k], shape[k]) else {
+                        ok = false;
+                        break;
+                    };
+                    off += p * strides[k];
+                }
+                window.push(if ok { src[off] } else { border.fill_value() });
             }
-            window.push(if ok { src[off] } else { border.fill_value() });
-        }
-        window.sort_by(f64::total_cmp);
-        *o = window[window.len() / 2];
-    }
+            window.sort_by(f64::total_cmp);
+            window[window.len() / 2]
+        },
+    );
     from_f64s(img, &shape, out)
 }
 

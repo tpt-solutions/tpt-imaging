@@ -13,7 +13,10 @@ use std::fs::File;
 use std::io::BufWriter;
 
 use tpt_imaging_core::{orientation_code, resample, BorderPolicy, Geometry, Image, Interpolator};
-use tpt_imaging_io::{inspect, read_image, write_image, DataType};
+use tpt_imaging_io::{
+    inspect, is_dicom_file, read_dicom_file, read_dicom_series, read_image, write_image, DataType,
+    DicomOptions,
+};
 use tpt_imaging_mesh as mesh;
 use tpt_imaging_process as process;
 
@@ -41,8 +44,9 @@ enum Command {
         input: PathBuf,
     },
     /// Convert between formats. The output extension selects the format.
+    /// The input may be an image, a DICOM file, or a directory holding one DICOM series.
     Convert {
-        /// Input image.
+        /// Input image, DICOM file, or DICOM series directory.
         input: PathBuf,
         /// Output image.
         output: PathBuf,
@@ -117,6 +121,21 @@ enum Command {
         #[arg(long, allow_negative_numbers = true)]
         hi: f64,
     },
+    /// Align a moving image to a fixed image and write it on the fixed grid.
+    Register {
+        /// Reference image.
+        fixed: PathBuf,
+        /// Image to align.
+        moving: PathBuf,
+        /// Output: the aligned moving image on the fixed grid.
+        output: PathBuf,
+        /// Transform family.
+        #[arg(long, value_enum, default_value_t = Xform::Rigid)]
+        transform: Xform,
+        /// Similarity metric.
+        #[arg(long, value_enum, default_value_t = MetricArg::Mse)]
+        metric: MetricArg,
+    },
     /// Surface meshes.
     Mesh {
         #[command(subcommand)]
@@ -136,6 +155,30 @@ enum MeshCommand {
         #[arg(long, allow_negative_numbers = true)]
         iso: f64,
     },
+}
+
+/// Transform families accepted on the command line.
+#[derive(Clone, Copy, Debug, ValueEnum)]
+enum Xform {
+    Translation,
+    Rigid,
+    Similarity,
+    Affine,
+}
+
+/// Metrics accepted on the command line.
+#[derive(Clone, Copy, Debug, ValueEnum)]
+enum MetricArg {
+    /// Mean squared difference.
+    Mse,
+    /// Mutual information.
+    Mi,
+    /// Normalised mutual information.
+    Nmi,
+    /// Normalised cross-correlation.
+    Ncc,
+    /// Mattes mutual information, 32 bins.
+    Mattes,
 }
 
 /// Interpolation methods accepted on the command line.
@@ -194,22 +237,7 @@ fn run(cli: Cli) -> Result<(), Failure> {
             input,
             output,
             datatype,
-        } => {
-            let dt = match datatype {
-                Some(d) => d.into(),
-                None => inspect(&input)?.datatype,
-            };
-            if verbose > 0 {
-                eprintln!(
-                    "converting {} -> {} as {dt:?}",
-                    input.display(),
-                    output.display()
-                );
-            }
-            let img = read_image::<f64>(&input)?;
-            write_image(&output, &img, dt)?;
-            Ok(())
-        }
+        } => convert_cmd(&input, &output, datatype, verbose),
         Command::Filter {
             input,
             output,
@@ -279,12 +307,57 @@ fn run(cli: Cli) -> Result<(), Failure> {
             lo,
             hi,
         } => segment_cmd(&input, &output, &seed, lo, hi),
+        Command::Register {
+            fixed,
+            moving,
+            output,
+            transform,
+            metric,
+        } => register_cmd(&fixed, &moving, &output, transform, metric, verbose),
         Command::Mesh { command } => match command {
             MeshCommand::Extract { input, output, iso } => {
                 extract_mesh(&input, &output, iso, verbose)
             }
         },
     }
+}
+
+/// `tptimg convert`: re-encodes an image; the output extension selects the format.
+fn convert_cmd(
+    input: &Path,
+    output: &Path,
+    datatype: Option<Dt>,
+    verbose: u8,
+) -> Result<(), Failure> {
+    // DICOM input is read as physical values, so it defaults to f32 on disk.
+    let (img, stored) = if input.is_dir() {
+        let series = read_dicom_series::<f64>(input, None, &DicomOptions::default())?;
+        for w in &series.warnings {
+            eprintln!("warning: {w}");
+        }
+        (series.image, DataType::F32)
+    } else if is_dicom_file(input) {
+        let series = read_dicom_file::<f64>(input, &DicomOptions::default())?;
+        for w in &series.warnings {
+            eprintln!("warning: {w}");
+        }
+        (series.image, DataType::F32)
+    } else {
+        (read_image::<f64>(input)?, inspect(input)?.datatype)
+    };
+    let dt = match datatype {
+        Some(d) => d.into(),
+        None => stored,
+    };
+    if verbose > 0 {
+        eprintln!(
+            "converting {} -> {} as {dt:?}",
+            input.display(),
+            output.display()
+        );
+    }
+    write_image(output, &img, dt)?;
+    Ok(())
 }
 
 /// `tptimg resample`: change spacing while keeping the physical extent.
@@ -356,6 +429,52 @@ fn segment_cmd(
     }
     let mask = process::connected_threshold(&img, seed, lo, hi)?;
     write_image(output, &mask, DataType::U8)?;
+    Ok(())
+}
+
+/// `tptimg register`: rigid or translation alignment, written on the fixed grid.
+fn register_cmd(
+    fixed: &Path,
+    moving: &Path,
+    output: &Path,
+    transform: Xform,
+    metric: MetricArg,
+    verbose: u8,
+) -> Result<(), Failure> {
+    let f = read_image::<f64>(fixed)?;
+    let m = read_image::<f64>(moving)?;
+    let options = process::RegistrationOptions {
+        transform: match transform {
+            Xform::Translation => process::TransformKind::Translation,
+            Xform::Rigid => process::TransformKind::Rigid,
+            Xform::Similarity => process::TransformKind::Similarity,
+            Xform::Affine => process::TransformKind::Affine,
+        },
+        metric: match metric {
+            MetricArg::Mse => process::Metric::MeanSquares,
+            MetricArg::Mi => process::Metric::MutualInformation,
+            MetricArg::Nmi => process::Metric::NormalizedMutualInformation,
+            MetricArg::Ncc => process::Metric::NormalizedCrossCorrelation,
+            MetricArg::Mattes => process::Metric::MattesMutualInformation { bins: 32 },
+        },
+        ..Default::default()
+    };
+    let reg = process::register(&f, &m, &options)?;
+    println!("parameters: {:?}", reg.params);
+    println!("cost:       {:.6}", reg.cost);
+    if verbose > 0 {
+        eprintln!("metric evaluations: {}", reg.evaluations);
+    }
+    let aligned = process::apply_registration(
+        &m,
+        f.shape(),
+        f.geometry(),
+        &reg,
+        Interpolator::Linear,
+        BorderPolicy::Zero,
+    )?;
+    let dt = inspect(moving)?.datatype;
+    write_image(output, &aligned, dt)?;
     Ok(())
 }
 

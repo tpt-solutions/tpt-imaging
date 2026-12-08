@@ -10,9 +10,23 @@ readme = "README.md"
 keywords = ["image-processing", "segmentation", "morphology", "filtering", "neuroimaging"]
 categories = ["science", "multimedia::images", "algorithms"]
 
+[features]
+# Splits the per-voxel loops over a thread pool. Results are identical to the
+# serial build because every output depends only on its own index.
+default = []
+rayon = ["dep:rayon"]
+
 [dependencies]
 tpt-imaging-core.workspace = true
 libm.workspace = true
+rayon = { workspace = true, optional = true }
+
+[dev-dependencies]
+criterion = { version = "0.5", default-features = false }
 
 [lints]
 workspace = true
+
+[[bench]]
+name = "process"
+harness = false

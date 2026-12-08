@@ -2,7 +2,7 @@
 
 use tpt_imaging_core::{BorderPolicy, Coords, Image, Pixel, Result};
 
-use crate::{from_f64s, to_f64s};
+use crate::{fill_indexed, from_f64s, to_f64s};
 
 /// Multi-index of linear index `lin`.
 fn coords_of(lin: usize, shape: &[usize], strides: &[usize]) -> Vec<usize> {
@@ -73,26 +73,34 @@ pub fn bilateral_filter<T: Pixel>(
         .collect();
 
     let mut out = vec![0.0; src.len()];
-    for (lin, slot) in out.iter_mut().enumerate() {
-        let centre = coords_of(lin, shape, strides);
-        let c0 = src[lin];
-        let (mut num, mut den) = (0.0, 0.0);
-        'window: for (o, &ws) in offsets.iter().zip(&spatial) {
-            let mut nb = 0usize;
-            for axis in 0..rank {
-                match border.resolve(centre[axis] as isize + o[axis], shape[axis]) {
-                    Some(p) => nb += p * strides[axis],
-                    None => continue 'window,
+    fill_indexed(
+        &mut out,
+        || (),
+        |(), lin| {
+            let centre = coords_of(lin, shape, strides);
+            let c0 = src[lin];
+            let (mut num, mut den) = (0.0, 0.0);
+            'window: for (o, &ws) in offsets.iter().zip(&spatial) {
+                let mut nb = 0usize;
+                for axis in 0..rank {
+                    match border.resolve(centre[axis] as isize + o[axis], shape[axis]) {
+                        Some(p) => nb += p * strides[axis],
+                        None => continue 'window,
+                    }
                 }
+                let v = src[nb];
+                let dv = v - c0;
+                let w = ws * decay(dv * dv, inv_r);
+                num += w * v;
+                den += w;
             }
-            let v = src[nb];
-            let dv = v - c0;
-            let w = ws * decay(dv * dv, inv_r);
-            num += w * v;
-            den += w;
-        }
-        *slot = if den > 0.0 { num / den } else { c0 };
-    }
+            if den > 0.0 {
+                num / den
+            } else {
+                c0
+            }
+        },
+    );
     from_f64s(img, shape, out)
 }
 
@@ -133,22 +141,117 @@ pub fn anisotropic_diffusion<T: Pixel>(
     let mut u = to_f64s(img);
     let mut next = vec![0.0; u.len()];
     for _ in 0..iterations {
+        let current = &u;
+        fill_indexed(
+            &mut next,
+            || (),
+            |(), lin| {
+                let centre = coords_of(lin, shape, strides);
+                let c0 = current[lin];
+                let mut flux = 0.0;
+                for axis in 0..rank {
+                    let base = lin - centre[axis] * strides[axis];
+                    for dir in [-1isize, 1] {
+                        let v = match border.resolve(centre[axis] as isize + dir, shape[axis]) {
+                            Some(p) => current[base + p * strides[axis]],
+                            None => fill,
+                        };
+                        let g = v - c0;
+                        flux += decay(g * g, inv_k) * g;
+                    }
+                }
+                c0 + dt * flux
+            },
+        );
+        std::mem::swap(&mut u, &mut next);
+    }
+    from_f64s(img, shape, u)
+}
+
+/// Curvature-flow smoothing: each voxel moves along the level-set normal with
+/// speed equal to the level-set curvature, `u_t = |grad u| div(grad u / |grad u|)`.
+///
+/// Expanded, the update is `Lap(u) - (grad u)^T H (grad u) / |grad u|^2` with
+/// `H` the Hessian. Unlike diffusion it has no contrast parameter: small
+/// structures shrink and vanish while flat regions and straight edges stay
+/// fixed. Derivatives use central differences; neighbours outside the image
+/// follow `border`. `step` is clamped to `0 < step <= 1 / (2 * rank)`.
+///
+/// ```
+/// use tpt_imaging_core::{BorderPolicy, Image};
+/// use tpt_imaging_process::curvature_flow;
+/// let img = Image::from_vec(&[5], vec![0.0f64, 0.0, 1.0, 1.0, 1.0]).unwrap();
+/// let out = curvature_flow(&img, 3, 0.25, BorderPolicy::Clamp).unwrap();
+/// assert_eq!(out.len(), 5);
+/// ```
+pub fn curvature_flow<T: Pixel>(
+    img: &Image<T>,
+    iterations: usize,
+    step: f64,
+    border: BorderPolicy,
+) -> Result<Image<T>> {
+    let shape = img.shape();
+    let strides = img.strides();
+    let rank = img.rank();
+    let dt = step.clamp(0.0, 0.5 / rank as f64);
+    let fill = border.fill_value();
+
+    // Scratch space reused across voxels.
+    let mut offs = vec![0isize; rank];
+    let mut grad = vec![0.0f64; rank];
+    let mut hess = vec![0.0f64; rank * rank];
+
+    let mut u = to_f64s(img);
+    let mut next = vec![0.0; u.len()];
+    for _ in 0..iterations {
         for (lin, slot) in next.iter_mut().enumerate() {
             let centre = coords_of(lin, shape, strides);
             let c0 = u[lin];
-            let mut flux = 0.0;
-            for axis in 0..rank {
-                let base = lin - centre[axis] * strides[axis];
-                for dir in [-1isize, 1] {
-                    let v = match border.resolve(centre[axis] as isize + dir, shape[axis]) {
-                        Some(p) => u[base + p * strides[axis]],
-                        None => fill,
-                    };
-                    let g = v - c0;
-                    flux += decay(g * g, inv_k) * g;
+            // Value at `centre` shifted by the given (axis, delta) terms.
+            let mut at = |terms: &[(usize, isize)]| -> f64 {
+                offs.fill(0);
+                for &(axis, d) in terms {
+                    offs[axis] += d;
+                }
+                let mut idx = 0;
+                for a in 0..rank {
+                    match border.resolve(centre[a] as isize + offs[a], shape[a]) {
+                        Some(p) => idx += p * strides[a],
+                        None => return fill,
+                    }
+                }
+                u[idx]
+            };
+
+            for i in 0..rank {
+                let p = at(&[(i, 1)]);
+                let m = at(&[(i, -1)]);
+                grad[i] = 0.5 * (p - m);
+                hess[i * rank + i] = p - 2.0 * c0 + m;
+            }
+            for i in 0..rank {
+                for j in (i + 1)..rank {
+                    let mixed = 0.25
+                        * (at(&[(i, 1), (j, 1)]) - at(&[(i, 1), (j, -1)]) - at(&[(i, -1), (j, 1)])
+                            + at(&[(i, -1), (j, -1)]));
+                    hess[i * rank + j] = mixed;
+                    hess[j * rank + i] = mixed;
                 }
             }
-            *slot = c0 + dt * flux;
+
+            let g2: f64 = grad.iter().map(|g| g * g).sum();
+            *slot = if g2 <= f64::EPSILON {
+                c0
+            } else {
+                let lap: f64 = (0..rank).map(|i| hess[i * rank + i]).sum();
+                let mut quad = 0.0;
+                for i in 0..rank {
+                    for j in 0..rank {
+                        quad += grad[i] * grad[j] * hess[i * rank + j];
+                    }
+                }
+                c0 + dt * (lap - quad / g2)
+            };
         }
         std::mem::swap(&mut u, &mut next);
     }
@@ -158,6 +261,43 @@ pub fn anisotropic_diffusion<T: Pixel>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn curvature_flow_leaves_a_straight_edge_in_place() {
+        // A vertical step has zero curvature, so only the top and bottom borders
+        // can move; the middle rows must keep their values.
+        let (w, h) = (20, 40);
+        let data: Vec<f64> = (0..w * h)
+            .map(|i| if i % w < 10 { 0.0 } else { 1.0 })
+            .collect();
+        let img = Image::from_vec(&[w, h], data).unwrap();
+        let out = curvature_flow(&img, 10, 0.2, BorderPolicy::Clamp).unwrap();
+        for y in 10..30 {
+            assert!(out.data()[y * w + 9].abs() < 1e-9);
+            assert!((out.data()[y * w + 10] - 1.0).abs() < 1e-9);
+        }
+    }
+
+    #[test]
+    fn curvature_flow_shrinks_a_disk() {
+        let shape = [41, 41];
+        let data: Vec<f64> = Coords::new(&shape)
+            .map(|i| {
+                let d2 = (i[0] as f64 - 20.0).powi(2) + (i[1] as f64 - 20.0).powi(2);
+                // Smooth step: a sigmoid across radius 10.
+                1.0 / (1.0 + ((d2.sqrt() - 10.0) * 2.0).exp())
+            })
+            .collect();
+        let img = Image::from_vec(&shape, data).unwrap();
+        let before = img.data().iter().filter(|&&v| v > 0.5).count();
+        let out = curvature_flow(&img, 60, 0.2, BorderPolicy::Clamp).unwrap();
+        let after = out.data().iter().filter(|&&v| v > 0.5).count();
+        assert!(after < before, "area {before} -> {after}");
+        assert!(
+            after > before / 2,
+            "disk vanished too fast: {before} -> {after}"
+        );
+    }
 
     #[test]
     fn constant_images_are_unchanged() {

@@ -6,7 +6,7 @@
 
 use tpt_imaging_core::{Coords, Image, Pixel, Result};
 
-use crate::{from_f64s, linear, to_f64s};
+use crate::{fill_indexed, from_f64s, linear, to_f64s};
 
 /// Offsets of the structuring element. `ball` selects `|d|^2 <= r^2`.
 fn offsets(rank: usize, radius: usize, ball: bool) -> Vec<Vec<isize>> {
@@ -30,29 +30,33 @@ fn extremum<T: Pixel>(
     let src = to_f64s(img);
     let offs = offsets(img.rank(), radius, ball);
     let mut out = vec![0.0; src.len()];
-    for (lin, o) in out.iter_mut().enumerate() {
-        let coords: Vec<usize> = (0..shape.len())
-            .map(|k| (lin / strides[k]) % shape[k])
-            .collect();
-        let mut best: Option<f64> = None;
-        'neighbours: for d in &offs {
-            let mut idx = Vec::with_capacity(coords.len());
-            for k in 0..coords.len() {
-                let p = coords[k] as isize + d[k];
-                if p < 0 || p >= shape[k] as isize {
-                    continue 'neighbours;
+    fill_indexed(
+        &mut out,
+        || (),
+        |(), lin| {
+            let coords: Vec<usize> = (0..shape.len())
+                .map(|k| (lin / strides[k]) % shape[k])
+                .collect();
+            let mut best: Option<f64> = None;
+            'neighbours: for d in &offs {
+                let mut idx = Vec::with_capacity(coords.len());
+                for k in 0..coords.len() {
+                    let p = coords[k] as isize + d[k];
+                    if p < 0 || p >= shape[k] as isize {
+                        continue 'neighbours;
+                    }
+                    idx.push(p as usize);
                 }
-                idx.push(p as usize);
+                let v = src[linear(&idx, &strides)];
+                best = Some(match best {
+                    None => v,
+                    Some(b) if take_max => b.max(v),
+                    Some(b) => b.min(v),
+                });
             }
-            let v = src[linear(&idx, &strides)];
-            best = Some(match best {
-                None => v,
-                Some(b) if take_max => b.max(v),
-                Some(b) => b.min(v),
-            });
-        }
-        *o = best.unwrap_or(src[lin]);
-    }
+            best.unwrap_or(src[lin])
+        },
+    );
     from_f64s(img, &shape, out)
 }
 
