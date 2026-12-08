@@ -1,0 +1,21 @@
+[package]
+name = "tpt-imaging-mesh"
+description = "Isosurface extraction, topology repair and spherical mapping for tpt-imaging"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+readme = "README.md"
+keywords = ["isosurface", "marching-tetrahedra", "mesh", "manifold", "neuroimaging"]
+categories = ["science", "graphics", "algorithms"]
+
+[dependencies]
+tpt-imaging-core.workspace = true
+libm.workspace = true
+
+[dev-dependencies]
+tpt-imaging-core.workspace = true
+
+[lints]
+workspace = true
