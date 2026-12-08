@@ -10,25 +10,60 @@
 //! Only the wrappers that passed validation can be created, so export code can
 //! require the level it needs.
 //!
-//! Not yet implemented: the topology-preserving extractor and topology repair
-//! (holes, handles, self-intersections), half-edge structures, spherical mapping,
-//! and decimation. Isosurfaces come from marching tetrahedra, which needs no
-//! lookup tables and is consistent across the grid.
+//! Isosurfaces come from marching cubes (generated 256-case table) or marching
+//! tetrahedra (no lookup table). Other tools:
+//!
+//! - [`HalfEdgeMesh`]: adjacency queries (one-ring, valence, boundary loops).
+//! - [`Bvh`]: ray casting and nearest-point queries over triangles.
+//! - [`decimate`]: quadric edge-collapse decimation that keeps the mesh manifold.
+//! - [`find_defects`], [`fill_holes`]: topology diagnostics and hole filling.
+//! - [`genus`], [`self_intersections`]: handle count and triangle-pair intersections.
+//! - [`spherical_map`], [`distortion`]: map a genus-0 mesh onto the unit sphere and measure the result.
+//! - [`read_gifti`], [`write_gifti`]: GIFTI surface files (ASCII and Base64Binary).
+//!
+//! Not yet implemented: the topology-preserving extractor (ADR-003), handle
+//! removal, and self-intersection resolution. Detection is available through
+//! [`self_intersections`].
 
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
 use std::fmt;
 
+mod bvh;
+mod curvature;
+mod decimate;
+mod gifti;
+mod halfedge;
 mod io;
 mod isosurface;
 mod manifold;
+mod marching_cubes;
+mod mc_table;
+mod repair;
 mod smooth;
+mod sparse;
+mod sphere;
+#[cfg(test)]
+mod testutil;
+mod topology;
 
-pub use io::{read_obj, write_obj, write_ply_ascii, write_stl_ascii};
+pub use bvh::{Bvh, NearestHit, RayHit};
+pub use curvature::{gaussian_curvature, mean_curvature};
+pub use decimate::decimate;
+pub use gifti::{read_gifti, write_gifti, GiftiEncoding};
+pub use halfedge::{HalfEdge, HalfEdgeMesh};
+pub use io::{
+    read_freesurfer, read_obj, read_ply, read_stl, write_freesurfer, write_obj, write_ply_ascii,
+    write_ply_binary, write_stl_ascii, write_stl_binary,
+};
 pub use isosurface::marching_tetrahedra;
 pub use manifold::{ClosedMesh, Genus0Mesh, ManifoldMesh, Topology};
+pub use marching_cubes::marching_cubes;
+pub use repair::{boundary_loops, fill_holes, find_defects, EdgeDefect, TopologyReport};
 pub use smooth::{laplacian_smooth, taubin_smooth};
+pub use sphere::{distortion, spherical_map, Distortion};
+pub use topology::{genus, self_intersections};
 
 /// A point in 3-D physical space.
 pub type Point = [f64; 3];

@@ -15,7 +15,12 @@ tpt-imaging-core.workspace = true
 libm.workspace = true
 
 [dev-dependencies]
+criterion = { version = "0.5", default-features = false }
 tpt-imaging-core.workspace = true
 
 [lints]
 workspace = true
+
+[[bench]]
+name = "mesh"
+harness = false
