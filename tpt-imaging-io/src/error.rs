@@ -14,6 +14,13 @@ pub enum Error {
     Unsupported(String),
     /// An error from the core spatial crate (geometry or shape validation).
     Core(tpt_imaging_core::Error),
+    /// A DICOM series has slices at uneven spacing. The series is not resampled.
+    NonUniformSpacing {
+        /// Smallest gap between neighbouring slices, in millimetres.
+        min_mm: f64,
+        /// Largest gap between neighbouring slices, in millimetres.
+        max_mm: f64,
+    },
 }
 
 impl fmt::Display for Error {
@@ -23,6 +30,10 @@ impl fmt::Display for Error {
             Error::Invalid(msg) => write!(f, "invalid image file: {msg}"),
             Error::Unsupported(msg) => write!(f, "unsupported image feature: {msg}"),
             Error::Core(e) => write!(f, "{e}"),
+            Error::NonUniformSpacing { min_mm, max_mm } => write!(
+                f,
+                "DICOM slice spacing varies from {min_mm} to {max_mm} mm; resampling is not performed"
+            ),
         }
     }
 }

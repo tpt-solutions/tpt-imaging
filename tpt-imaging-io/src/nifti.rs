@@ -285,17 +285,25 @@ fn build_geometry(
 
 /// Serialises an image as NIfTI-1 (`version == 1`) or NIfTI-2 (`version == 2`).
 pub(crate) fn encode<T: Pixel>(image: &Image<T>, dt: DataType, version: u8) -> Result<Vec<u8>> {
-    let n = image.rank();
+    let mut h = header(image.shape(), image.geometry(), dt, version)?;
+    h.extend_from_slice(&datatype::encode(dt, Endian::Little, image.data()));
+    Ok(h)
+}
+
+/// Builds a little-endian NIfTI header for a volume of `shape` with `geometry`.
+/// The result ends with the 4-byte extension slot, so voxel data starts at the
+/// returned length. Used by the in-memory and the streaming writers.
+pub(crate) fn header(shape: &[usize], g: &Geometry, dt: DataType, version: u8) -> Result<Vec<u8>> {
+    let n = shape.len();
     if !(1..=7).contains(&n) {
         return unsupported("NIfTI supports 1 to 7 dimensions");
     }
-    if version == 1 && image.shape().iter().any(|&d| d > i16::MAX as usize) {
+    if version == 1 && shape.iter().any(|&d| d > i16::MAX as usize) {
         return unsupported("dimension too large for NIfTI-1 (use NIfTI-2)");
     }
     let hlen = if version == 1 { V1_HEADER } else { V2_HEADER };
     let vox_offset = hlen + 4;
     let mut h = vec![0u8; vox_offset];
-    let g = image.geometry();
     let spacing = g.spacing();
     let origin = g.origin();
     let dir = g.direction();
@@ -323,7 +331,7 @@ pub(crate) fn encode<T: Pixel>(image: &Image<T>, dt: DataType, version: u8) -> R
         LittleEndian::write_i32(&mut h[0..4], V1_HEADER as i32);
         LittleEndian::write_i16(&mut h[40..42], n as i16);
         for i in 0..7 {
-            let d = if i < n { image.shape()[i] as i16 } else { 1 };
+            let d = if i < n { shape[i] as i16 } else { 1 };
             LittleEndian::write_i16(&mut h[42 + 2 * i..44 + 2 * i], d);
         }
         LittleEndian::write_i16(&mut h[70..72], dt.nifti_code());
@@ -348,7 +356,7 @@ pub(crate) fn encode<T: Pixel>(image: &Image<T>, dt: DataType, version: u8) -> R
         LittleEndian::write_i16(&mut h[12..14], dt.nifti_code());
         LittleEndian::write_i16(&mut h[14..16], bits);
         for i in 0..7 {
-            let d = if i < n { image.shape()[i] as i64 } else { 1 };
+            let d = if i < n { shape[i] as i64 } else { 1 };
             LittleEndian::write_i64(&mut h[16 + 8 * (i + 1)..24 + 8 * (i + 1)], d);
         }
         LittleEndian::write_i64(&mut h[16..24], n as i64);
@@ -368,8 +376,6 @@ pub(crate) fn encode<T: Pixel>(image: &Image<T>, dt: DataType, version: u8) -> R
         h[4..12].copy_from_slice(b"n+2\0\r\n\x1a\n");
     }
 
-    let payload = datatype::encode(dt, Endian::Little, image.data());
-    h.extend_from_slice(&payload);
     Ok(h)
 }
 

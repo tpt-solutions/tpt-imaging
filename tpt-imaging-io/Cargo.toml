@@ -15,6 +15,18 @@ tpt-imaging-core.workspace = true
 byteorder.workspace = true
 flate2.workspace = true
 libm.workspace = true
+memmap2 = { workspace = true, optional = true }
+
+[features]
+# Zero-copy access to uncompressed files through memory maps. Off by default.
+mmap = ["dep:memmap2"]
+
+[dev-dependencies]
+criterion = { version = "0.5", default-features = false }
 
 [lints]
 workspace = true
+
+[[bench]]
+name = "io"
+harness = false

@@ -1,8 +1,11 @@
 //! Image file I/O for tpt-imaging.
 //!
+//! Image file I/O for tpt-imaging.
+//!
 //! Reads and writes NIfTI-1 and NIfTI-2 (`.nii`, `.nii.gz`), NRRD (`.nrrd`,
 //! `.nhdr` with a detached `.raw`), and Analyze 7.5 (`.hdr` with `.img`).
-//! Every parser is pure Rust and no C or C++ library is linked.
+//! Reads DICOM files and series directories through [`dicom`]. Every parser is
+//! pure Rust and no C or C++ library is linked.
 //!
 //! Format is detected from file contents, not only the extension. Gzip
 //! compression is detected from its magic bytes.
@@ -14,10 +17,12 @@
 //! write_image("brain.nrrd", &img, DataType::F32).unwrap();
 //! ```
 //!
-//! Known gaps: DICOM is not implemented yet, Analyze orientation is not applied,
-//! and the reader loads whole files rather than streaming slabs.
+//! Known gaps: Analyze orientation is not applied, and [`read_image`] loads
+//! whole files. For bounded memory use [`SlabReader`] and [`NiftiWriter`].
+//! DICOM JPEG and JPEG 2000 transfer syntaxes are not decoded.
 
-#![forbid(unsafe_code)]
+#![cfg_attr(not(feature = "mmap"), forbid(unsafe_code))]
+#![cfg_attr(feature = "mmap", deny(unsafe_code))]
 #![deny(missing_docs)]
 
 use std::fmt;
@@ -29,12 +34,26 @@ use tpt_imaging_core::{Geometry, Image, Pixel};
 
 mod analyze;
 mod datatype;
+pub mod dicom;
 mod error;
+mod jpeg;
+#[cfg(feature = "mmap")]
+#[allow(unsafe_code)]
+mod mmap;
 mod nifti;
 mod nrrd;
+mod slab;
 
 pub use datatype::DataType;
+pub use dicom::{
+    is_dicom, is_dicom_file, list_dicom_series, read_dicom_bytes, read_dicom_file,
+    read_dicom_series, DicomMetadata, DicomOptions, DicomSeries, PatientTags, SeriesSummary,
+    TransferSyntax,
+};
 pub use error::{Error, Result};
+#[cfg(feature = "mmap")]
+pub use mmap::MappedVolume;
+pub use slab::{NiftiWriter, SlabReader};
 
 use datatype::Endian;
 
@@ -327,6 +346,59 @@ mod tests {
         )
         .unwrap();
         img
+    }
+
+    #[test]
+    fn reading_detects_nifti_and_nrrd_by_content_not_extension() {
+        let dir = temp_dir("sniff");
+        let img = volume();
+        write_image(dir.join("a.nii"), &img, DataType::F32).unwrap();
+        write_image(dir.join("b.nrrd"), &img, DataType::F32).unwrap();
+        fs::copy(dir.join("a.nii"), dir.join("a.dat")).unwrap();
+        fs::copy(dir.join("b.nrrd"), dir.join("b.bin")).unwrap();
+        for name in ["a.dat", "b.bin"] {
+            let back: Image<f32> = read_image(dir.join(name)).unwrap();
+            assert_eq!(back.data(), img.data(), "{name}");
+        }
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn nifti_scaling_and_header_extensions_are_honoured_on_read() {
+        use byteorder::{ByteOrder, LittleEndian};
+        let dir = temp_dir("scl_ext");
+        let img = volume();
+        write_image(dir.join("base.nii"), &img, DataType::F32).unwrap();
+        let raw = fs::read(dir.join("base.nii")).unwrap();
+        let payload_start = 352; // header (348) + 4-byte extension flag slot
+        assert_eq!(
+            LittleEndian::read_f32(&raw[108..112]) as usize,
+            payload_start
+        );
+
+        // Scaling: slope 2, intercept 1 at offsets 112 and 116.
+        let mut scaled = raw.clone();
+        LittleEndian::write_f32(&mut scaled[112..116], 2.0);
+        LittleEndian::write_f32(&mut scaled[116..120], 1.0);
+        fs::write(dir.join("scaled.nii"), &scaled).unwrap();
+        let back: Image<f32> = read_image(dir.join("scaled.nii")).unwrap();
+        for (got, want) in back.data().iter().zip(img.data()) {
+            assert!((got - (want * 2.0 + 1.0)).abs() < 1e-4, "{got} vs {want}");
+        }
+
+        // One 16-byte extension block (size, code, 8 data bytes) before the voxels.
+        let mut ext = raw[..348].to_vec();
+        ext.extend_from_slice(&[1, 0, 0, 0]);
+        let mut esize = [0u8; 4];
+        LittleEndian::write_i32(&mut esize, 16);
+        ext.extend_from_slice(&esize);
+        ext.extend_from_slice(&[0, 0, 0, 0, 0xAA, 0xAA, 0xAA, 0xAA, 0xBB, 0xBB, 0xBB, 0xBB]);
+        ext.extend_from_slice(&raw[payload_start..]);
+        LittleEndian::write_f32(&mut ext[108..112], 368.0);
+        fs::write(dir.join("ext.nii"), &ext).unwrap();
+        let back: Image<f32> = read_image(dir.join("ext.nii")).unwrap();
+        assert_eq!(back.data(), img.data());
+        fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

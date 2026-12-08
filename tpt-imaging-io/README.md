@@ -15,7 +15,7 @@ and no GDCM, ITK, or DCMTK dependency.
 | NIfTI-2 | `.nii`, `.nii.gz` | yes | yes (`write_nifti2`) |
 | NRRD | `.nrrd` (attached), `.nhdr` with a detached `.raw` | yes | yes |
 | Analyze 7.5 | `.hdr` with a matching `.img` | yes | yes |
-| DICOM | | not yet | not yet |
+| DICOM | `.dcm` or any Part 10 file, series directories | yes (JPEG Baseline and Lossless decoded in-house) | no |
 
 Gzip compression is detected from the file's magic bytes, so `.nii.gz` works
 regardless of how it was named. The file format itself is chosen from the file
@@ -50,6 +50,12 @@ write_image("brain.nrrd", &img, DataType::F32).unwrap();
 | `inspect(path)` | Read the header only, returning `ImageInfo` |
 | `write_image(path, &image, datatype)` | Write an image; the output extension selects the format |
 | `write_nifti2(path, &image, datatype)` | Write NIfTI-2 explicitly |
+| `read_dicom_series::<T>(dir, uid, &opts)` | Read one DICOM series into a RAS+ volume |
+| `read_dicom_file` / `read_dicom_bytes` | Read a single DICOM object |
+| `list_dicom_series(dir)` | List the series in a directory |
+| `SlabReader::open(path)` | Read slabs along the last axis with bounded memory |
+| `NiftiWriter::create(...)` | Write an uncompressed `.nii` one slab at a time |
+| `MappedVolume::open(path)` (feature `mmap`) | Zero-copy access to uncompressed voxel bytes |
 
 Supporting types:
 
@@ -61,11 +67,17 @@ Supporting types:
 
 ## Limitations
 
-- **DICOM is not implemented.** The tpt-imaging roadmap lists it as Phase 1
-  work.
+- **DICOM codecs.** Uncompressed transfer syntaxes, RLE Lossless, JPEG
+  Baseline (8 bit) and JPEG Lossless (SOF3, up to 16 bit) are decoded, one
+  sample per pixel. The JPEG decoders are pure Rust. Baseline chroma is
+  upsampled by nearest neighbour, which is less smooth than libjpeg's default.
+  JPEG-LS and JPEG 2000 return an error. Progressive and 12-bit JPEG are not
+  decoded. Multi-frame and colour objects are not supported. `MONOCHROME1`
+  values are returned as stored.
 - **Analyze orientation is not applied.** The orientation byte is ignored.
-- **Whole-file reads only.** `read_image` loads the entire file into memory.
-  Chunked and memory-mapped readers are planned but not implemented.
+- **`read_image` loads whole files.** Use `SlabReader` for bounded-memory
+  slab reads, or the `mmap` feature for zero-copy access. Both need
+  uncompressed input.
 
 ## Dependencies
 
