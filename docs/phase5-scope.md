@@ -1,6 +1,6 @@
 # Phase 5 scope: full cortical reconstruction
 
-Status: proposal for review. No Phase 5 code exists yet.
+Status: decisions recorded (ADR-005, ADR-006). Work on 5.0 and 5.1 has started. No surface, registration or segmentation code exists yet.
 
 Phase 5 is the cortical reconstruction pipeline: T1 MRI in, white and pial
 surfaces, thickness, curvature and parcellation out. It is milestone 5 in
