@@ -16,6 +16,7 @@
 use tpt_imaging_core::{Image, Pixel, Result};
 
 mod bias;
+mod demons;
 mod distance;
 mod edge;
 mod intensity;
@@ -31,6 +32,7 @@ mod shape;
 mod transform_io;
 
 pub use bias::{n4_bias_correct, N4Options, N4Result};
+pub use demons::{diffeomorphic_demons, warp_image, DemonsOptions, DemonsResult};
 pub use distance::distance_transform;
 pub use edge::{anisotropic_diffusion, bilateral_filter, curvature_flow};
 pub use intensity::{histogram_equalize, otsu_threshold, rescale, threshold};
