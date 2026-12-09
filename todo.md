@@ -275,18 +275,18 @@ Rules for every task: no FFI, no Apache-only / copyleft dependencies, `cargo den
 
 ## Phase 5: Full cortical reconstruction pipeline
 
-Scope proposal (not started): see `docs/phase5-scope.md`. Decisions needed first: target, atlas and label licences, numerics, validation data.
+Scope and decisions: see `docs/phase5-scope.md`, ADR-005 (in-house numerics) and ADR-006 (user-supplied atlases). Done: 5.0 phantom and displacement fields, 5.1 preprocessing. Next: 5.2 Demons. Topology study: `docs/research/topology-preserving-isosurface.md`.
 
 ### Preprocessing
-- [ ] N4 bias field correction (B-spline fitting via `tpt-math`)
-- [ ] Intensity normalization (WM peak / histogram matching)
-- [ ] Denoising (anisotropic diffusion, non-local means)
+- [x] N4 bias field correction (in-house B-spline fit and Cholesky solve, not `tpt-math`; simplified: no pyramid, no convergence test, no regularisation)
+- [x] Intensity normalization (WM peak / histogram matching)
+- [x] Denoising (anisotropic diffusion, non-local means)
 
 ### Non-linear registration
 - [ ] Demons / diffeomorphic Demons (ADR-002)
 - [ ] LDDMM using `tpt-math` PDE solvers and `tpt-simd`
 - [ ] Atlas registration to MNI152 (atlas supplied per license audit)
-- [ ] Deformation field I/O and composition
+- [ ] Deformation field I/O and composition (in-memory displacement field with composition and exponentiation done; file I/O not yet)
 - [ ] Validation on synthetic deformations
 
 ### Brain extraction and segmentation

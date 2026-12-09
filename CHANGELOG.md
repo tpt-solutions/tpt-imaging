@@ -57,6 +57,13 @@ All notable changes to this project are documented here. The format follows
   exit codes (input errors now exit 3), `tptimg completions <shell>` and
   `tptimg man <dir>`.
 - Docs: runnable examples for 62 more public items in core and process.
+- Core: deterministic tissue phantom with ground-truth labels and bias
+  field, a seeded xorshift RNG, and a voxel-unit displacement field with
+  composition and exponentiation.
+- Process: N4 bias correction (in-house B-spline), WM-peak and histogram
+  normalisation, and 3-D non-local means denoising.
+- Docs: Phase 5 scope, ADR-005 (in-house numerics) and ADR-006
+  (user-supplied atlases), and the topology-preserving isosurface study.
 - IO: in-house JPEG Baseline (8-bit sequential, grayscale and YCbCr) and JPEG
   Lossless (2-16 bit, grayscale) decoders for DICOM encapsulated pixel data.
   JPEG-LS and JPEG 2000 still return an unsupported error.
