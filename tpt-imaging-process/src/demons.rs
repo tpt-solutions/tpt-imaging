@@ -919,4 +919,111 @@ mod tests {
         eprintln!("3-D truth jacobian {lo:.4}..{hi:.4}");
         assert!(lo > 0.0, "truth Jacobian minimum {lo}");
     }
+
+    // Asymmetric 3-D fixture on the 32^3 grid. The object is the sum of two
+    // Gaussian sub-blobs with different amplitudes and widths at off-centre
+    // positions (the first anisotropic), so it has no radial symmetry and
+    // internal structure. The known deformation has a separate Gaussian bump
+    // per axis, each with its own centre, amplitude 2 voxels and sigma 8, so
+    // all three components are non-zero and vary differently across the grid.
+    const ASYM_A_CENTRE: [f64; 3] = [12.0, 14.0, 15.0];
+    const ASYM_A_SIGMA: [f64; 3] = [4.5, 5.5, 6.5];
+    const ASYM_A_PEAK: f64 = 100.0;
+    const ASYM_B_CENTRE: [f64; 3] = [21.0, 19.0, 18.0];
+    const ASYM_B_SIGMA: f64 = 3.5;
+    const ASYM_B_PEAK: f64 = 60.0;
+    /// Centre of the bump that drives the x, y and z components respectively.
+    const ASYM_BUMP_CENTRES: [[f64; 3]; 3] =
+        [[16.0, 12.0, 16.0], [12.0, 18.0, 20.0], [18.0, 16.0, 12.0]];
+
+    /// Fixed image: two anisotropic Gaussian sub-blobs summed at `p`.
+    fn object_asym(p: &[f64]) -> f64 {
+        let ga: f64 = (0..3)
+            .map(|k| ((p[k] - ASYM_A_CENTRE[k]) / ASYM_A_SIGMA[k]).powi(2))
+            .sum();
+        let gb: f64 = (0..3)
+            .map(|k| ((p[k] - ASYM_B_CENTRE[k]) / ASYM_B_SIGMA).powi(2))
+            .sum();
+        ASYM_A_PEAK * libm::exp(-ga / 2.0) + ASYM_B_PEAK * libm::exp(-gb / 2.0)
+    }
+
+    /// Known deformation `delta(y)`: component `k` is a Gaussian bump of
+    /// `BUMP3_AMPLITUDE` voxels centred on `ASYM_BUMP_CENTRES[k]`.
+    fn bump_asym(p: &[f64]) -> [f64; 3] {
+        let mut d = [0.0f64; 3];
+        for (k, c) in ASYM_BUMP_CENTRES.iter().enumerate() {
+            let d2: f64 = (0..3).map(|j| (p[j] - c[j]).powi(2)).sum();
+            d[k] = BUMP3_AMPLITUDE * libm::exp(-d2 / (2.0 * BUMP3_SIGMA * BUMP3_SIGMA));
+        }
+        d
+    }
+
+    /// Builds `F(x) = O(x)` and `M(y) = O(y - delta(y))` on a 32^3 grid, with the
+    /// exact correspondence found by fixed-point iteration on the analytic `delta`.
+    fn make_pair_asym() -> Pair3 {
+        let shape = [N3, N3, N3];
+        let fixed_values: Vec<f64> = Coords::new(&shape)
+            .map(|i| object_asym(&as_f64(&i)))
+            .collect();
+        let moving_values: Vec<f64> = Coords::new(&shape)
+            .map(|i| {
+                let y = as_f64(&i);
+                let d = bump_asym(&y);
+                object_asym(&[y[0] - d[0], y[1] - d[1], y[2] - d[2]])
+            })
+            .collect();
+        let truth: Vec<Vec<f64>> = Coords::new(&shape)
+            .map(|i| {
+                let x = as_f64(&i);
+                let mut s = [0.0f64; 3];
+                for _ in 0..200 {
+                    s = bump_asym(&[x[0] + s[0], x[1] + s[1], x[2] + s[2]]);
+                }
+                s.to_vec()
+            })
+            .collect();
+        // 10% of the brighter sub-blob's peak.
+        let support = fixed_values
+            .iter()
+            .map(|&v| v > 0.1 * ASYM_A_PEAK)
+            .collect();
+        Pair3 {
+            fixed: Image::from_vec(&shape, fixed_values).unwrap(),
+            moving: Image::from_vec(&shape, moving_values).unwrap(),
+            truth,
+            support,
+        }
+    }
+
+    /// Measured once with the bound fixed at 0.2 voxels: mean support error
+    /// 0.4403 voxels (max 1.1794), MSE 13.80 -> 0.0429. Not retuned.
+    #[test]
+    #[ignore = "3-D accuracy gap on asymmetric fixture: mean error 0.4403 vox vs bound 0.2 (single run, not retuned)"]
+    fn recovers_a_known_asymmetric_3d_deformation() {
+        let pair = make_pair_asym();
+        let r = diffeomorphic_demons(&pair.fixed, &pair.moving, &DemonsOptions::default()).unwrap();
+        let (mae, worst) = support_error3(&r.displacement, &pair);
+        let support_voxels = pair.support.iter().filter(|&&s| s).count();
+        eprintln!(
+            "asymmetric 3-D recovery: {support_voxels} object voxels, mean error {mae:.4} voxels, \
+             max {worst:.4}, mse {:.4} -> {:.4}, jacobian {:.4}..{:.4}",
+            r.initial_mse, r.mse, r.jacobian_range.0, r.jacobian_range.1
+        );
+        // Same bound as the radially symmetric 3-D test: mean vector error
+        // inside the object below 0.2 voxels, a tenth of the 2-voxel amplitude.
+        assert!(mae < 0.2, "mean support error {mae} voxels");
+        // Registration must reduce the mismatch by at least a factor of 10.
+        assert!(
+            r.mse * 10.0 < r.initial_mse,
+            "mse {} vs initial {}",
+            r.mse,
+            r.initial_mse
+        );
+        // No folding on the grid: the recovered Jacobian must stay positive.
+        assert!(
+            r.jacobian_range.0 > 0.0,
+            "Jacobian minimum {}",
+            r.jacobian_range.0
+        );
+    }
 }
