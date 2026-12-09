@@ -299,7 +299,10 @@ Scope and decisions: see `docs/phase5-scope.md`, ADR-005 (in-house numerics) and
 ### Surface pipeline
 - [ ] White matter surface extraction from segmentation (topology-preserving)
 - [ ] Pial surface generation (surface deformation / expansion)
-- [ ] Cortical thickness (white-to-pial distance)
+- [x] Cortical thickness (white-to-pial distance): unsigned nearest-point
+  distance, with an optional symmetric mode. Measured on concentric
+  spheres (max deviation 0.0045 against 0.05). Streamline (Fischl-Dale)
+  thickness is not implemented.
 - [ ] Curvature, sulcal depth, gyrification metrics
 - [ ] Spherical inflation (conformal) and sphere registration to a template
 - [ ] Parcellation (Desikan-Killiany or equivalent; atlas data per license audit)

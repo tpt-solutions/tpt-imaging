@@ -49,6 +49,7 @@ mod sparse;
 mod sphere;
 #[cfg(test)]
 mod testutil;
+mod thickness;
 mod topology;
 mod weld;
 
@@ -67,6 +68,7 @@ pub use marching_cubes::marching_cubes;
 pub use repair::{boundary_loops, fill_holes, find_defects, EdgeDefect, TopologyReport};
 pub use smooth::{laplacian_smooth, taubin_smooth};
 pub use sphere::{distortion, spherical_map, Distortion};
+pub use thickness::{cortical_thickness, Thickness, ThicknessMode};
 pub use topology::{genus, self_intersections};
 
 /// A point in 3-D physical space.

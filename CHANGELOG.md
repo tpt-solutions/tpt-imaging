@@ -74,6 +74,11 @@ All notable changes to this project are documented here. The format follows
   caller-supplied transform; 3-class Gaussian EM tissue classification with
   an ICM Potts prior, optional N4 input; Dice overlap helpers. Partial
   volume is not modelled.
+- Mesh: `cortical_thickness` between a white and a pial triangle mesh,
+  as the unsigned distance from each white vertex to the nearest pial
+  point (`ThicknessMode::WhiteToPial`, default), or averaged with the
+  paired pial-to-white distances (`ThicknessMode::Symmetric`). Streamline
+  (Fischl-Dale) thickness is not implemented.
 - Known open: 3-D Demons recovery misses its accuracy bound on two
   fixtures (0.34 and 0.44 voxels against 0.2); both tests are ignored.
   Composition in place of the additive update was tested and did not help,
