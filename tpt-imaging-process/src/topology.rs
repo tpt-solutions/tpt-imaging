@@ -1,4 +1,4 @@
-//! Topology checks and cavity filling for binary 3-D masks.
+//! Topology checks, cavity filling and thin-handle removal for binary 3-D masks.
 //!
 //! Foreground voxels are grouped with 26-connectivity, and the background uses
 //! 6-connectivity, which is the usual (26, 6) digital pair. A foreground component
@@ -9,11 +9,18 @@
 //! the genus of its boundary. A ball has 1, a solid torus has 0, and a hollow shell
 //! has 2 because it has an extra boundary component.
 //!
-//! [`correct_mask_topology`] fills background cavities that do not reach the border,
-//! using [`fill_holes`], and it reports how many voxels were added. It returns an
-//! error when the change exceeds the budget, or when any component is not genus 0.
-//! Handle removal is not implemented, so a mask with a handle fails with
-//! [`TopologyError::Handles`] instead of being edited silently. See ADR-007.
+//! [`correct_mask_topology`] does two things, in order:
+//!
+//! 1. It fills background cavities that do not reach the border, using
+//!    [`fill_holes`].
+//! 2. It removes single voxels that cut a thin handle. A voxel qualifies only if
+//!    removing it raises the Euler characteristic by exactly 1, keeps its
+//!    component connected, and does not create a new cavity. The scan is greedy,
+//!    so it can miss a cut that needs several voxels removed together.
+//!
+//! Every changed voxel counts toward the budget. If a component still has a
+//! handle after that, the function returns [`TopologyError::Handles`] and does not
+//! return an edited mask. Thick handles are reported this way. See ADR-007.
 
 use std::fmt;
 
@@ -29,16 +36,16 @@ pub enum TopologyError {
     Core(CoreError),
     /// The mask has no foreground voxels, so it has no surface.
     Empty,
-    /// Filling cavities would change more voxels than the budget allows.
+    /// The correction would change more voxels than the budget allows.
     BudgetExceeded {
-        /// Number of background voxels the fill would change.
+        /// Number of voxels changed so far, including the one that exceeded the budget.
         changed: usize,
         /// Maximum number allowed by the caller.
         budget: usize,
     },
-    /// At least one component is not genus 0 after cavity filling. The field
-    /// holds the Euler characteristic of each component. A value of 1 means
-    /// genus 0, and smaller values mean handles.
+    /// At least one component is not genus 0, and no single-voxel cut removes its
+    /// handle. The field holds the Euler characteristic of each component. A value
+    /// of 1 means genus 0, and smaller values mean handles.
     Handles {
         /// Euler characteristic of each 26-connected component.
         euler: Vec<i64>,
@@ -58,11 +65,11 @@ impl fmt::Display for TopologyError {
             TopologyError::Empty => write!(f, "mask has no foreground voxels"),
             TopologyError::BudgetExceeded { changed, budget } => write!(
                 f,
-                "filling cavities changes {changed} voxels, over the budget of {budget}"
+                "correction changes {changed} voxels, over the budget of {budget}"
             ),
             TopologyError::Handles { euler } => write!(
                 f,
-                "{} component(s) are not genus 0 (Euler characteristics {euler:?}); handle removal is not implemented",
+                "{} component(s) are not genus 0 (Euler characteristics {euler:?}) and no single-voxel cut removes the handle",
                 euler.iter().filter(|&&c| c != 1).count()
             ),
         }
@@ -71,13 +78,15 @@ impl fmt::Display for TopologyError {
 
 impl std::error::Error for TopologyError {}
 
-/// A mask after cavity filling, with the number of voxels that were added.
+/// A mask after correction, with the number of voxels changed.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CorrectedMask {
-    /// Binary mask after filling: 1 is foreground, 0 is background.
+    /// Binary mask after correction: 1 is foreground, 0 is background.
     pub mask: Image<u8>,
-    /// Number of background voxels that were turned to foreground.
+    /// Number of background voxels turned to foreground by cavity filling.
     pub voxels_filled: usize,
+    /// Number of foreground voxels removed to cut thin handles.
+    pub voxels_removed: usize,
     /// Euler characteristic of each 26-connected component. Every value is 1.
     pub euler: Vec<i64>,
 }
@@ -93,25 +102,35 @@ pub struct CorrectedMask {
 /// if there is no foreground.
 pub fn mask_euler_characteristics<T: Pixel>(mask: &Image<T>) -> Result<Vec<i64>, TopologyError> {
     let fg = check_and_foreground(mask)?;
-    let (labels, count) = components26(mask, &fg);
-    Ok(euler_per_label(mask, &fg, &labels, count))
+    let (labels, count) = components26(mask.shape(), mask.strides(), &fg);
+    Ok(euler_per_label(
+        mask.shape(),
+        mask.strides(),
+        &fg,
+        &labels,
+        count,
+    ))
 }
 
-/// Fills background cavities and checks that every component is genus 0.
+/// Fills background cavities, cuts thin handles, and checks that every component
+/// is genus 0.
 ///
-/// `max_changed` caps how many background voxels may be filled. A mask whose
-/// components are all genus 0 after filling is returned as a [`CorrectedMask`].
+/// `max_changed` caps the total number of voxels changed, counting fills and
+/// removals together. The result is a [`CorrectedMask`] only if every component
+/// is genus 0 at the end.
 ///
 /// # Errors
 ///
 /// - [`TopologyError::Core`] for a non-3-D array.
 /// - [`TopologyError::Empty`] if there is no foreground.
-/// - [`TopologyError::BudgetExceeded`] if filling would change more than `max_changed` voxels.
-/// - [`TopologyError::Handles`] if any component is not genus 0 after filling.
+/// - [`TopologyError::BudgetExceeded`] if the correction would change more than `max_changed` voxels.
+/// - [`TopologyError::Handles`] if a component keeps a handle that no single-voxel cut removes.
 pub fn correct_mask_topology<T: Pixel>(
     mask: &Image<T>,
     max_changed: usize,
 ) -> Result<CorrectedMask, TopologyError> {
+    let shape = mask.shape();
+    let strides = mask.strides();
     let fg = check_and_foreground(mask)?;
     let filled = fill_holes(mask, |v| v > 0.5)?;
     let voxels_filled = filled
@@ -126,15 +145,34 @@ pub fn correct_mask_topology<T: Pixel>(
             budget: max_changed,
         });
     }
-    let filled_fg: Vec<bool> = filled.data().iter().map(|&f| f != 0).collect();
-    let (labels, count) = components26(&filled, &filled_fg);
-    let euler = euler_per_label(&filled, &filled_fg, &labels, count);
-    if euler.iter().any(|&c| c != 1) {
-        return Err(TopologyError::Handles { euler });
-    }
+
+    let mut cur: Vec<bool> = filled.data().iter().map(|&f| f != 0).collect();
+    let mut voxels_removed = 0usize;
+    let euler = loop {
+        let (labels, count) = components26(shape, strides, &cur);
+        let euler = euler_per_label(shape, strides, &cur, &labels, count);
+        if euler.iter().all(|&c| c == 1) {
+            break euler;
+        }
+        let Some(p) = find_handle_cut(shape, strides, &cur) else {
+            return Err(TopologyError::Handles { euler });
+        };
+        let changed = voxels_filled + voxels_removed + 1;
+        if changed > max_changed {
+            return Err(TopologyError::BudgetExceeded {
+                changed,
+                budget: max_changed,
+            });
+        }
+        cur[p] = false;
+        voxels_removed += 1;
+    };
+
+    let data: Vec<u8> = cur.iter().map(|&b| u8::from(b)).collect();
     Ok(CorrectedMask {
-        mask: filled,
+        mask: Image::from_vec(shape, data)?,
         voxels_filled,
+        voxels_removed,
         euler,
     })
 }
@@ -160,11 +198,29 @@ fn index_of(strides: &[usize], c: [usize; 3]) -> usize {
     c[0] * strides[0] + c[1] * strides[1] + c[2] * strides[2]
 }
 
+/// The 26 neighbour offsets.
+fn offsets26() -> impl Iterator<Item = [isize; 3]> {
+    (-1isize..=1)
+        .flat_map(|dz| (-1isize..=1).flat_map(move |dy| (-1isize..=1).map(move |dx| [dx, dy, dz])))
+        .filter(|d| *d != [0, 0, 0])
+}
+
+/// Offset `c` by `d`, or `None` if it leaves the array.
+fn step(shape: &[usize], c: [usize; 3], d: [isize; 3]) -> Option<[usize; 3]> {
+    let mut out = [0usize; 3];
+    for k in 0..3 {
+        let v = c[k] as isize + d[k];
+        if v < 0 || v >= shape[k] as isize {
+            return None;
+        }
+        out[k] = v as usize;
+    }
+    Some(out)
+}
+
 /// Labels the 26-connected foreground components. Labels start at 1, in raster order.
 /// Background voxels get 0. Returns the labels and the number of components.
-fn components26<T: Pixel>(img: &Image<T>, fg: &[bool]) -> (Vec<u32>, usize) {
-    let shape = img.shape();
-    let strides = img.strides();
+fn components26(shape: &[usize], strides: &[usize], fg: &[bool]) -> (Vec<u32>, usize) {
     let mut labels = vec![0u32; fg.len()];
     let mut count = 0u32;
     let mut stack: Vec<[usize; 3]> = Vec::new();
@@ -180,20 +236,12 @@ fn components26<T: Pixel>(img: &Image<T>, fg: &[bool]) -> (Vec<u32>, usize) {
                 labels[i] = count;
                 stack.push(c);
                 while let Some(p) = stack.pop() {
-                    for dz in -1isize..=1 {
-                        for dy in -1isize..=1 {
-                            for dx in -1isize..=1 {
-                                let q =
-                                    [p[0] as isize + dx, p[1] as isize + dy, p[2] as isize + dz];
-                                if (0..3).any(|k| q[k] < 0 || q[k] >= shape[k] as isize) {
-                                    continue;
-                                }
-                                let q = [q[0] as usize, q[1] as usize, q[2] as usize];
-                                let j = index_of(strides, q);
-                                if fg[j] && labels[j] == 0 {
-                                    labels[j] = count;
-                                    stack.push(q);
-                                }
+                    for d in offsets26() {
+                        if let Some(q) = step(shape, p, d) {
+                            let j = index_of(strides, q);
+                            if fg[j] && labels[j] == 0 {
+                                labels[j] = count;
+                                stack.push(q);
                             }
                         }
                     }
@@ -211,14 +259,13 @@ fn components26<T: Pixel>(img: &Image<T>, fg: &[bool]) -> (Vec<u32>, usize) {
 /// Cells shared between voxels are counted once, through a bitset over the doubled
 /// grid. Each cell is credited to the label of the voxel that first produced it.
 /// Voxels that share a cell are in one 26-component, so the choice does not matter.
-fn euler_per_label<T: Pixel>(
-    img: &Image<T>,
+fn euler_per_label(
+    shape: &[usize],
+    strides: &[usize],
     fg: &[bool],
     labels: &[u32],
     count: usize,
 ) -> Vec<i64> {
-    let shape = img.shape();
-    let strides = img.strides();
     let dims = [2 * shape[0] + 1, 2 * shape[1] + 1, 2 * shape[2] + 1];
     let total = dims[0] * dims[1] * dims[2];
     let mut seen = vec![0u64; total.div_ceil(64)];
@@ -226,8 +273,7 @@ fn euler_per_label<T: Pixel>(
     for z in 0..shape[2] {
         for y in 0..shape[1] {
             for x in 0..shape[0] {
-                let c = [x, y, z];
-                let i = index_of(strides, c);
+                let i = index_of(strides, [x, y, z]);
                 if !fg[i] {
                     continue;
                 }
@@ -248,6 +294,137 @@ fn euler_per_label<T: Pixel>(
     chi
 }
 
+/// Change in the Euler characteristic if voxel `p` is removed.
+///
+/// A cell of `p` disappears if no other foreground voxel contains it. The change
+/// is minus the sum of `(-1)^dim` over the disappearing cells.
+fn removal_euler_change(shape: &[usize], strides: &[usize], fg: &[bool], p: [usize; 3]) -> i64 {
+    let mut lost = 0i64;
+    for t in 0..27usize {
+        let q = [2 * p[0] + t % 3, 2 * p[1] + (t / 3) % 3, 2 * p[2] + t / 9];
+        if !cell_held_by_other(shape, strides, fg, p, q) {
+            let odd = q.iter().filter(|&&v| v % 2 == 1).count();
+            lost += if odd % 2 == 0 { 1 } else { -1 };
+        }
+    }
+    -lost
+}
+
+/// Whether a foreground voxel other than `p` contains doubled cell `q`.
+///
+/// Voxel `v` contains `q` when `2 v_k <= q_k <= 2 v_k + 2` on every axis.
+fn cell_held_by_other(
+    shape: &[usize],
+    strides: &[usize],
+    fg: &[bool],
+    p: [usize; 3],
+    q: [usize; 3],
+) -> bool {
+    let mut lo = [0usize; 3];
+    let mut hi = [0usize; 3];
+    for k in 0..3 {
+        let qk = q[k] as isize;
+        // v_k in [ceil((qk - 2) / 2), floor(qk / 2)], clipped to the array.
+        let l = (qk - 1).div_euclid(2).max(0);
+        let h = qk.div_euclid(2).min(shape[k] as isize - 1);
+        if l > h {
+            return false;
+        }
+        lo[k] = l as usize;
+        hi[k] = h as usize;
+    }
+    for z in lo[2]..=hi[2] {
+        for y in lo[1]..=hi[1] {
+            for x in lo[0]..=hi[0] {
+                let v = [x, y, z];
+                if v != p && fg[index_of(strides, v)] {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+/// Whether removing `p` keeps all of its foreground 26-neighbours in one component.
+fn keeps_connected(shape: &[usize], strides: &[usize], fg: &[bool], p: [usize; 3]) -> bool {
+    let nbrs: Vec<[usize; 3]> = offsets26()
+        .filter_map(|d| step(shape, p, d))
+        .filter(|&q| fg[index_of(strides, q)])
+        .collect();
+    if nbrs.len() < 2 {
+        return true;
+    }
+    let mut visited = vec![false; fg.len()];
+    visited[index_of(strides, p)] = true;
+    visited[index_of(strides, nbrs[0])] = true;
+    let mut stack = vec![nbrs[0]];
+    let mut reached = 1usize;
+    while let Some(c) = stack.pop() {
+        for d in offsets26() {
+            if let Some(q) = step(shape, c, d) {
+                let j = index_of(strides, q);
+                if fg[j] && !visited[j] {
+                    visited[j] = true;
+                    stack.push(q);
+                    if nbrs.contains(&q) {
+                        reached += 1;
+                    }
+                }
+            }
+        }
+    }
+    reached == nbrs.len()
+}
+
+/// Whether `p` has a 6-neighbour that is background or outside the array. If not,
+/// removing `p` would leave an isolated background voxel, which is a new cavity.
+fn has_background_face_neighbour(
+    shape: &[usize],
+    strides: &[usize],
+    fg: &[bool],
+    p: [usize; 3],
+) -> bool {
+    let faces = [
+        [1, 0, 0],
+        [-1, 0, 0],
+        [0, 1, 0],
+        [0, -1, 0],
+        [0, 0, 1],
+        [0, 0, -1],
+    ];
+    faces.iter().any(|&d| match step(shape, p, d) {
+        None => true,
+        Some(q) => !fg[index_of(strides, q)],
+    })
+}
+
+/// Index of the first foreground voxel (in raster order) whose removal cuts a
+/// handle without disconnecting its component or creating a cavity.
+fn find_handle_cut(shape: &[usize], strides: &[usize], fg: &[bool]) -> Option<usize> {
+    for z in 0..shape[2] {
+        for y in 0..shape[1] {
+            for x in 0..shape[0] {
+                let p = [x, y, z];
+                let i = index_of(strides, p);
+                if !fg[i] {
+                    continue;
+                }
+                if removal_euler_change(shape, strides, fg, p) != 1 {
+                    continue;
+                }
+                if !has_background_face_neighbour(shape, strides, fg, p) {
+                    continue;
+                }
+                if keeps_connected(shape, strides, fg, p) {
+                    return Some(i);
+                }
+            }
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -264,6 +441,13 @@ mod tests {
             }
         }
         Image::from_vec(&shape, data).unwrap()
+    }
+
+    /// A 9 x 9 x 1 square ring of width 1: a single-voxel-thick loop of 24 voxels.
+    fn thin_ring() -> Image<u8> {
+        mask([9, 9, 1], |c| {
+            u8::from((c[0] as isize - 4).abs().max((c[1] as isize - 4).abs()) == 3)
+        })
     }
 
     #[test]
@@ -292,6 +476,11 @@ mod tests {
     }
 
     #[test]
+    fn thin_ring_is_a_handle() {
+        assert_eq!(mask_euler_characteristics(&thin_ring()).unwrap(), vec![0]);
+    }
+
+    #[test]
     fn hollow_shell_has_two_boundaries() {
         // The outer faces of a 5 x 5 x 5 cube, so the central 3 x 3 x 3 block is a cavity.
         let shell = mask([5, 5, 5], |c| u8::from(c.iter().any(|&v| v == 0 || v == 4)));
@@ -303,6 +492,7 @@ mod tests {
         let shell = mask([5, 5, 5], |c| u8::from(c.iter().any(|&v| v == 0 || v == 4)));
         let out = correct_mask_topology(&shell, 27).unwrap();
         assert_eq!(out.voxels_filled, 27);
+        assert_eq!(out.voxels_removed, 0);
         assert_eq!(out.euler, vec![1]);
         assert!(out.mask.data().iter().all(|&v| v == 1));
     }
@@ -320,10 +510,30 @@ mod tests {
     }
 
     #[test]
-    fn solid_torus_is_reported_not_edited() {
+    fn thin_ring_is_cut_by_removing_one_voxel() {
+        let out = correct_mask_topology(&thin_ring(), 1).unwrap();
+        assert_eq!(out.voxels_filled, 0);
+        assert_eq!(out.voxels_removed, 1);
+        assert_eq!(out.euler, vec![1]);
+        let kept: usize = out.mask.data().iter().map(|&v| usize::from(v)).sum();
+        assert_eq!(kept, 23);
+    }
+
+    #[test]
+    fn thin_ring_cut_respects_budget() {
+        assert_eq!(
+            correct_mask_topology(&thin_ring(), 0),
+            Err(TopologyError::BudgetExceeded {
+                changed: 1,
+                budget: 0
+            })
+        );
+    }
+
+    #[test]
+    fn thick_handle_is_reported_not_edited() {
         // A 9 x 9 x 3 block with a 3 x 3 column removed through the middle. The
-        // column reaches the border, so it is not a cavity and filling does not
-        // touch it. The Euler characteristic is 0, which is a handle.
+        // handle is three voxels thick, so no single-voxel removal cuts it.
         let m = mask([9, 9, 3], |c| {
             let hole = (3..6).contains(&c[0]) && (3..6).contains(&c[1]);
             u8::from(!hole)

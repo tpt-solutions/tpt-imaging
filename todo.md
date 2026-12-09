@@ -198,7 +198,9 @@ Rules for every task: no FFI, no Apache-only / copyleft dependencies, `cargo den
 ### Topology repair
 - [x] Detect non-manifold edges and vertices
 - [x] Detect and fill holes (centroid fan fill; ear clipping not done)
-- [ ] Detect and remove handles / tunnels (voxel-domain topology correction)
+- [ ] Detect and remove handles / tunnels (voxel-domain topology correction):
+  one-voxel tunnels are cut greedily, with a budget. Thick handles need
+  multi-voxel cuts; they are reported as `TopologyError::Handles`, not removed.
 - [ ] Self-intersection detection and resolution (detection done with BVH broad phase and Möller tests; resolution not done)
 - [ ] Guarantee genus-0 output or return a typed error
 - [ ] Property/fuzz tests on random volumes
@@ -299,9 +301,9 @@ Scope and decisions: see `docs/phase5-scope.md`, ADR-005 (in-house numerics) and
 ### Surface pipeline
 - [ ] White matter surface extraction from segmentation (topology-preserving)
   - [x] Mask topology (ADR-007 input step, partial): Euler characteristic per
-    26-connected component, cavity filling with a voxel budget, and a typed
-    error for any non-genus-0 component. Handle removal and the ambiguous-case
-    rule are not done.
+    26-connected component, cavity filling, and greedy removal of one-voxel
+    handles, all under a voxel budget. Thick handles are reported, not removed.
+    The ambiguous-case rule is not done.
 - [ ] Pial surface generation (surface deformation / expansion)
 - [x] Cortical thickness (white-to-pial distance): unsigned nearest-point
   distance, with an optional symmetric mode. Measured on concentric
