@@ -283,7 +283,7 @@ Scope and decisions: see `docs/phase5-scope.md`, ADR-005 (in-house numerics) and
 - [x] Denoising (anisotropic diffusion, non-local means)
 
 ### Non-linear registration
-- [x] Demons / diffeomorphic Demons (ADR-002) (approximation: additive velocity update, no BCH term beyond first order, no convergence test; 2-D validated; 3-D accuracy gap open: mean error 0.34 vox on a radial fixture and 0.44 on an asymmetric one, against a 0.2 bound; both tests ignored; the likely cause is the additive velocity update in place of composition, not yet tested)
+- [x] Demons / diffeomorphic Demons (ADR-002) (approximation: additive velocity update, no BCH term beyond first order, no convergence test; 2-D validated; 3-D accuracy gap open: mean error 0.34 vox on a radial fixture and 0.44 on an asymmetric one, against a 0.2 bound; both tests ignored; the additive velocity update was tested against composition (first-order BCH) and is not the cause: 3-D errors changed by under 6 per cent. Open: displacement-domain composition, a tangential-aware regulariser, or a justified change to the 3-D bound)
 - [ ] LDDMM using `tpt-math` PDE solvers and `tpt-simd`
 - [ ] Atlas registration to MNI152 (atlas supplied per license audit)
 - [x] Deformation field I/O and composition (NIfTI DISPVECT read and write; not yet checked against ITK, ANTs or nibabel)

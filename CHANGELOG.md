@@ -76,6 +76,8 @@ All notable changes to this project are documented here. The format follows
   volume is not modelled.
 - Known open: 3-D Demons recovery misses its accuracy bound on two
   fixtures (0.34 and 0.44 voxels against 0.2); both tests are ignored.
+  Composition in place of the additive update was tested and did not help,
+  so the additive approximation is not the cause.
 - IO: in-house JPEG Baseline (8-bit sequential, grayscale and YCbCr) and JPEG
   Lossless (2-16 bit, grayscale) decoders for DICOM encapsulated pixel data.
   JPEG-LS and JPEG 2000 still return an unsupported error.
