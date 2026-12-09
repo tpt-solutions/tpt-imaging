@@ -15,18 +15,22 @@
 
 use tpt_imaging_core::{Image, Pixel, Result};
 
+mod bias;
 mod distance;
 mod edge;
 mod intensity;
 mod label;
 mod linear;
 mod morph;
+mod nlm;
+mod normalize;
 mod rank;
 mod region;
 mod register;
 mod shape;
 mod transform_io;
 
+pub use bias::{n4_bias_correct, N4Options, N4Result};
 pub use distance::distance_transform;
 pub use edge::{anisotropic_diffusion, bilateral_filter, curvature_flow};
 pub use intensity::{histogram_equalize, otsu_threshold, rescale, threshold};
@@ -35,6 +39,8 @@ pub use linear::{
     gaussian_derivative, gaussian_smooth, gradient_magnitude, laplacian, mean_filter,
 };
 pub use morph::{close, dilate, erode, open};
+pub use nlm::non_local_means;
+pub use normalize::{histogram_match, wm_peak_match, PeakMatch};
 pub use rank::median_filter;
 pub use region::{confidence_connected, connected_threshold};
 pub use register::{
