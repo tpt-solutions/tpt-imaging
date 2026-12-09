@@ -433,6 +433,37 @@ def marching_cubes(
     """
     ...
 
+def cortical_thickness(
+    white_vertices: NDArray[Any],
+    white_faces: NDArray[Any],
+    pial_vertices: NDArray[Any],
+    pial_faces: NDArray[Any],
+    *,
+    symmetric: bool = False,
+) -> dict[str, Any]:
+    """Unsigned distance from each white vertex to the pial surface.
+
+    Not the Fischl-Dale streamline thickness. With ``symmetric=True`` the value
+    is averaged with the mean distance of the paired pial vertices. Returns a dict
+    with ``values`` (float64, NaN where invalid), ``mean``, ``min``, ``max`` and
+    ``invalid``.
+    """
+    ...
+
+def sulcal_depth(vertices: NDArray[Any], faces: NDArray[Any]) -> NDArray[Any]:
+    """Distance from each vertex to the convex hull of the surface.
+
+    A convex-hull proxy, not FreeSurfer's ``sulc``. Hull vertices give 0.
+    """
+    ...
+
+def gyrification_index(vertices: NDArray[Any], faces: NDArray[Any]) -> float:
+    """Surface area divided by convex-hull area. A convex surface gives 1.
+
+    A convex-hull proxy, not FreeSurfer's gyrification index.
+    """
+    ...
+
 def read_obj(path: Pathish) -> tuple[Vertices, Faces]:
     """Read a Wavefront ``.obj`` file as ``(vertices, faces)``."""
     ...

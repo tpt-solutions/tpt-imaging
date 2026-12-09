@@ -18,6 +18,12 @@ All notable changes to `tpt-imaging-py` are documented here. The format follows
 - `marching_cubes(array, iso, *, geometry)`, alongside `marching_tetrahedra`.
 - `Bvh(vertices, faces)` with `nearest_point(point)`, returning
   `(distance, face, closest_point)`.
+- `cortical_thickness(white_vertices, white_faces, pial_vertices, pial_faces,
+  *, symmetric=False)`, returning a dict with `values`, `mean`, `min`, `max`
+  and `invalid`. This is the unsigned nearest-surface distance, not streamline
+  thickness.
+- `sulcal_depth(vertices, faces)` and `gyrification_index(vertices, faces)`.
+  Both are convex-hull proxies, not FreeSurfer's measures.
 - Morphology: `erode`, `dilate`, `open` and `close`, each with a `radius` and a
   `ball` option. They keep the input dtype.
 - `label_components` (returns `(labels, count)`), `fill_holes` and

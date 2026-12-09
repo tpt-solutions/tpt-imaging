@@ -313,7 +313,9 @@ Scope and decisions: see `docs/phase5-scope.md`, ADR-005 (in-house numerics) and
 
 ### Pipeline and integration
 - [ ] `tptimg recon` end-to-end command (DICOM -> surfaces + stats)
-- [ ] Python export of meshes and thickness maps
+- [x] Python export of meshes and thickness maps: mesh readers and writers were
+  already exposed; thickness, sulcal depth and gyrification are now bindings,
+  tested against an installed wheel (107 pytest tests).
 - [ ] Validation against FreeSurfer outputs (external reference, non-redistributed)
 - [ ] Performance and memory profiling on full-resolution T1 scans
 - [ ] Clinical-use disclaimer / regulatory notes in docs (research use only unless validated)

@@ -8,13 +8,14 @@ use std::fs::File;
 use std::io::{BufReader, BufWriter, Write};
 use std::path::PathBuf;
 
-use numpy::{PyArrayDyn, PyReadonlyArray2};
+use numpy::{PyArray1, PyArrayDyn, PyReadonlyArray2};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use tpt_imaging_mesh::{
-    marching_cubes, marching_tetrahedra, read_freesurfer, read_obj, read_ply, read_stl,
-    write_freesurfer, write_obj, write_ply_binary, write_stl_binary, Bvh, TriMesh,
+    cortical_thickness, gyrification_index, marching_cubes, marching_tetrahedra, read_freesurfer,
+    read_obj, read_ply, read_stl, sulcal_depth, write_freesurfer, write_obj, write_ply_binary,
+    write_stl_binary, Bvh, ThicknessMode, TriMesh,
 };
 
 use crate::array::{array2_to_py, geometry_from_dict, image_from_array, with_any, AnyImage};
@@ -253,11 +254,75 @@ impl PyBvh {
     }
 }
 
+/// Cortical thickness from a white surface to a pial surface.
+///
+/// Each white vertex gets the unsigned distance to the nearest point of the pial
+/// surface. This is not the Fischl-Dale streamline thickness. With
+/// `symmetric=True`, the value is averaged with the mean distance of the pial
+/// vertices paired with it. Returns a dict with `values` (float64, one per white
+/// vertex, NaN where no value exists), `mean`, `min`, `max` and `invalid`.
+#[pyfunction(name = "cortical_thickness")]
+#[pyo3(signature = (white_vertices, white_faces, pial_vertices, pial_faces, *, symmetric=false))]
+fn cortical_thickness_py<'py>(
+    py: Python<'py>,
+    white_vertices: PyReadonlyArray2<'py, f64>,
+    white_faces: PyReadonlyArray2<'py, u32>,
+    pial_vertices: PyReadonlyArray2<'py, f64>,
+    pial_faces: PyReadonlyArray2<'py, u32>,
+    symmetric: bool,
+) -> PyResult<Bound<'py, PyDict>> {
+    let white = mesh_from_arrays(&white_vertices, &white_faces)?;
+    let pial = mesh_from_arrays(&pial_vertices, &pial_faces)?;
+    let mode = if symmetric {
+        ThicknessMode::Symmetric
+    } else {
+        ThicknessMode::WhiteToPial
+    };
+    let t = cortical_thickness(&white, &pial, mode).map_err(mesh_err)?;
+    let out = PyDict::new(py);
+    out.set_item("values", PyArray1::from_vec(py, t.values))?;
+    out.set_item("mean", t.mean)?;
+    out.set_item("min", t.min)?;
+    out.set_item("max", t.max)?;
+    out.set_item("invalid", t.invalid)?;
+    Ok(out)
+}
+
+/// Distance from each vertex to the boundary of the convex hull of the surface.
+///
+/// A convex-hull proxy, not FreeSurfer's `sulc`. Hull vertices give 0. Returns a
+/// float64 array with one value per vertex.
+#[pyfunction(name = "sulcal_depth")]
+fn sulcal_depth_py<'py>(
+    py: Python<'py>,
+    vertices: PyReadonlyArray2<'py, f64>,
+    faces: PyReadonlyArray2<'py, u32>,
+) -> PyResult<Bound<'py, PyArray1<f64>>> {
+    let mesh = mesh_from_arrays(&vertices, &faces)?;
+    let depth = sulcal_depth(&mesh).map_err(mesh_err)?;
+    Ok(PyArray1::from_vec(py, depth))
+}
+
+/// Surface area divided by the area of the convex hull. A convex surface gives 1.
+///
+/// A convex-hull proxy, not FreeSurfer's gyrification index.
+#[pyfunction(name = "gyrification_index")]
+fn gyrification_index_py(
+    vertices: PyReadonlyArray2<'_, f64>,
+    faces: PyReadonlyArray2<'_, u32>,
+) -> PyResult<f64> {
+    let mesh = mesh_from_arrays(&vertices, &faces)?;
+    gyrification_index(&mesh).map_err(mesh_err)
+}
+
 /// Registers the mesh functions and the `Bvh` class on the module.
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyBvh>()?;
     m.add_function(wrap_pyfunction!(marching_tetrahedra_py, m)?)?;
     m.add_function(wrap_pyfunction!(marching_cubes_py, m)?)?;
+    m.add_function(wrap_pyfunction!(cortical_thickness_py, m)?)?;
+    m.add_function(wrap_pyfunction!(sulcal_depth_py, m)?)?;
+    m.add_function(wrap_pyfunction!(gyrification_index_py, m)?)?;
     m.add_function(wrap_pyfunction!(read_obj_py, m)?)?;
     m.add_function(wrap_pyfunction!(read_ply_py, m)?)?;
     m.add_function(wrap_pyfunction!(read_stl_py, m)?)?;
