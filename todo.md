@@ -201,6 +201,9 @@ Rules for every task: no FFI, no Apache-only / copyleft dependencies, `cargo den
 - [ ] Detect and remove handles / tunnels (voxel-domain topology correction):
   one-voxel tunnels are cut greedily, with a budget. Thick handles need
   multi-voxel cuts; they are reported as `TopologyError::Handles`, not removed.
+  Measured (release, 128^3 ball with three 1-voxel tunnels, chi -2): chi takes
+  about 0.2 s and the failing correction about 0.5 s, so speed is not the blocker;
+  single-voxel cuts cannot cut a tunnel through thick tissue.
 - [ ] Self-intersection detection and resolution (detection done with BVH broad phase and Möller tests; resolution not done)
 - [ ] Guarantee genus-0 output or return a typed error
 - [ ] Property/fuzz tests on random volumes

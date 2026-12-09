@@ -546,6 +546,35 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "timing check on a 128^3 mask; run in release with --ignored --nocapture"]
+    fn timing_on_a_realistic_size_mask() {
+        // A ball of radius 50 with three one-voxel tunnels drilled along z.
+        let n = 128usize;
+        let m = mask([n, n, n], |c| {
+            let (x, y, z) = (c[0] as f64 - 63.5, c[1] as f64 - 63.5, c[2] as f64 - 63.5);
+            let inside = x * x + y * y + z * z <= 50.0 * 50.0;
+            let tunnel =
+                (c[0], c[1]) == (32, 32) || (c[0], c[1]) == (96, 40) || (c[0], c[1]) == (64, 96);
+            u8::from(inside && !tunnel)
+        });
+        let start = std::time::Instant::now();
+        let before = mask_euler_characteristics(&m).unwrap();
+        let t_chi = start.elapsed();
+        let start = std::time::Instant::now();
+        let result = correct_mask_topology(&m, usize::MAX);
+        let t_fix = start.elapsed();
+        println!("euler before: {before:?} ({t_chi:?})");
+        match &result {
+            Ok(out) => println!(
+                "corrected: removed {} voxels, euler {:?}",
+                out.voxels_removed, out.euler
+            ),
+            Err(e) => println!("error: {e} ({t_fix:?})"),
+        }
+        println!("correction time: {t_fix:?}");
+    }
+
+    #[test]
     fn empty_mask_is_rejected() {
         let m = mask([3, 3, 3], |_| 0);
         assert_eq!(mask_euler_characteristics(&m), Err(TopologyError::Empty));
