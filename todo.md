@@ -275,6 +275,8 @@ Rules for every task: no FFI, no Apache-only / copyleft dependencies, `cargo den
 
 ## Phase 5: Full cortical reconstruction pipeline
 
+Scope proposal (not started): see `docs/phase5-scope.md`. Decisions needed first: target, atlas and label licences, numerics, validation data.
+
 ### Preprocessing
 - [ ] N4 bias field correction (B-spline fitting via `tpt-math`)
 - [ ] Intensity normalization (WM peak / histogram matching)
