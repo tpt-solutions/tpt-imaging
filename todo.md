@@ -298,6 +298,10 @@ Scope and decisions: see `docs/phase5-scope.md`, ADR-005 (in-house numerics) and
 
 ### Surface pipeline
 - [ ] White matter surface extraction from segmentation (topology-preserving)
+  - [x] Mask topology (ADR-007 input step, partial): Euler characteristic per
+    26-connected component, cavity filling with a voxel budget, and a typed
+    error for any non-genus-0 component. Handle removal and the ambiguous-case
+    rule are not done.
 - [ ] Pial surface generation (surface deformation / expansion)
 - [x] Cortical thickness (white-to-pial distance): unsigned nearest-point
   distance, with an optional symmetric mode. Measured on concentric

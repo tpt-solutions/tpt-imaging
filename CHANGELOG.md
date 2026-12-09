@@ -83,6 +83,11 @@ All notable changes to this project are documented here. The format follows
   surface) and `gyrification_index` (surface area over hull area). Both are
   convex-hull proxies, not FreeSurfer's `sulc`. The hull is an in-house
   incremental algorithm, O(n * faces), without conflict lists.
+- Process: `correct_mask_topology` fills background cavities (6-connected,
+  not reaching the border) with a voxel budget, and reports each 26-connected
+  component's Euler characteristic. A component that is not genus 0 returns a
+  typed `TopologyError::Handles`; handle removal is not implemented.
+  `mask_euler_characteristics` exposes the check on its own.
 - Known open: 3-D Demons recovery misses its accuracy bound on two
   fixtures (0.34 and 0.44 voxels against 0.2); both tests are ignored.
   Composition in place of the additive update was tested and did not help,

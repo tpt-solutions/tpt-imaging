@@ -32,6 +32,7 @@ mod region;
 mod register;
 mod shape;
 mod tissue;
+mod topology;
 mod transform_io;
 
 pub use bias::{n4_bias_correct, N4Options, N4Result};
@@ -57,6 +58,9 @@ pub use register::{
 };
 pub use shape::pad;
 pub use tissue::{classify_tissue, TissueOptions, TissueResult};
+pub use topology::{
+    correct_mask_topology, mask_euler_characteristics, CorrectedMask, TopologyError,
+};
 pub use transform_io::{load_transform, save_transform, SavedTransform};
 
 /// Copies an image's voxels into `f64`.
