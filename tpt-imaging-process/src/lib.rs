@@ -16,6 +16,7 @@
 use tpt_imaging_core::{Image, Pixel, Result};
 
 mod bias;
+mod brain_mask;
 mod demons;
 mod distance;
 mod edge;
@@ -25,13 +26,18 @@ mod linear;
 mod morph;
 mod nlm;
 mod normalize;
+mod overlap;
 mod rank;
 mod region;
 mod register;
 mod shape;
+mod tissue;
 mod transform_io;
 
 pub use bias::{n4_bias_correct, N4Options, N4Result};
+pub use brain_mask::{
+    atlas_brain_mask, brain_mask, AtlasTransform, BrainMaskOptions, MaskThreshold,
+};
 pub use demons::{diffeomorphic_demons, warp_image, DemonsOptions, DemonsResult};
 pub use distance::distance_transform;
 pub use edge::{anisotropic_diffusion, bilateral_filter, curvature_flow};
@@ -43,12 +49,14 @@ pub use linear::{
 pub use morph::{close, dilate, erode, open};
 pub use nlm::non_local_means;
 pub use normalize::{histogram_match, wm_peak_match, PeakMatch};
+pub use overlap::{dice, dice_label};
 pub use rank::median_filter;
 pub use region::{confidence_connected, connected_threshold};
 pub use register::{
     apply_registration, register, Metric, Registration, RegistrationOptions, TransformKind,
 };
 pub use shape::pad;
+pub use tissue::{classify_tissue, TissueOptions, TissueResult};
 pub use transform_io::{load_transform, save_transform, SavedTransform};
 
 /// Copies an image's voxels into `f64`.
