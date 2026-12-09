@@ -275,7 +275,7 @@ Rules for every task: no FFI, no Apache-only / copyleft dependencies, `cargo den
 
 ## Phase 5: Full cortical reconstruction pipeline
 
-Scope and decisions: see `docs/phase5-scope.md`, ADR-005 (in-house numerics) and ADR-006 (user-supplied atlases). Done: 5.0 phantom and displacement fields, 5.1 preprocessing, 5.2 Demons and displacement I/O (3-D accuracy open), 5.3 brain mask, tissue EM and atlas resampling. Next: close the 3-D Demons gap; surfaces (5.4) remain blocked on ADR-007. Topology study: `docs/research/topology-preserving-isosurface.md`.
+Scope and decisions: see `docs/phase5-scope.md`, ADR-005 (in-house numerics) and ADR-006 (user-supplied atlases). Done: 5.0 phantom and displacement fields, 5.1 preprocessing, 5.2 Demons and displacement I/O (3-D accuracy open), 5.3 brain mask, tissue EM and atlas resampling. Next: close the 3-D Demons gap; ADR-007 (input topology correction) is accepted, so mask correction and the ambiguous-case rule (after reading the primary papers in full) can proceed. Topology study: `docs/research/topology-preserving-isosurface.md`.
 
 ### Preprocessing
 - [x] N4 bias field correction (in-house B-spline fit and Cholesky solve, not `tpt-math`; simplified: no pyramid, no convergence test, no regularisation)

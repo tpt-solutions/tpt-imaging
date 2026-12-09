@@ -1,6 +1,7 @@
 # ADR-007: Topology correction of the input before isosurface extraction
 
-- **Status:** Proposed. Supersedes the rationale in ADR-003 once accepted. Do not treat as final until the primary papers listed in `docs/research/topology-preserving-isosurface.md` have been read.
+- **Status:** Accepted, on the evidence in `docs/research/topology-preserving-isosurface.md`. That evidence is abstract-level: titles, venues and abstracts were checked, but the full texts of Ségonne et al. (2007), Custódio et al. (2013) and Lewiner et al. (2003) have not been read. Supersedes the rationale in ADR-003.
+- **Open before implementation:** the ambiguous-case rule in step 2 is still to be chosen from the full texts.
 
 ## Context
 
@@ -15,7 +16,7 @@ Genus 0 per white matter component therefore needs two things: a mask whose
 components already have the required topology, and an extractor that keeps the
 mask's topology in the surface.
 
-## Decision (proposed)
+## Decision
 
 1. **Input correction.** Before extraction, correct the segmented mask so that
    each component has the required topology. Use simple-point removal and
@@ -25,8 +26,8 @@ mask's topology in the surface.
 2. **Extraction.** Extract the surface with a fixed ambiguous-case rule on
    well-composed binary masks, and verify the result with the existing
    manifold, genus and component checks. A rule that is proved correct on the
-   256 cube cases is preferred. The rule is chosen only after the primary
-   sources are read.
+   256 cube cases is preferred. The specific rule is chosen only after the
+   full texts of the primary sources are read.
 3. **Guarantee wording.** The docs and API state what is checked: the output
    is manifold, and each component's genus equals the expected value on the
    tests. They do not claim a general guarantee for arbitrary input.
