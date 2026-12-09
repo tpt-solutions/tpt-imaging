@@ -275,7 +275,7 @@ Rules for every task: no FFI, no Apache-only / copyleft dependencies, `cargo den
 
 ## Phase 5: Full cortical reconstruction pipeline
 
-Scope and decisions: see `docs/phase5-scope.md`, ADR-005 (in-house numerics) and ADR-006 (user-supplied atlases). Done: 5.0 phantom and displacement fields, 5.1 preprocessing, 5.2 Demons and displacement I/O. Next: 5.2 validation in 3-D, then brain extraction (5.3). Topology study: `docs/research/topology-preserving-isosurface.md`.
+Scope and decisions: see `docs/phase5-scope.md`, ADR-005 (in-house numerics) and ADR-006 (user-supplied atlases). Done: 5.0 phantom and displacement fields, 5.1 preprocessing, 5.2 Demons and displacement I/O (3-D accuracy open), 5.3 brain mask, tissue EM and atlas resampling. Next: close the 3-D Demons gap; surfaces (5.4) remain blocked on ADR-007. Topology study: `docs/research/topology-preserving-isosurface.md`.
 
 ### Preprocessing
 - [x] N4 bias field correction (in-house B-spline fit and Cholesky solve, not `tpt-math`; simplified: no pyramid, no convergence test, no regularisation)
@@ -283,17 +283,17 @@ Scope and decisions: see `docs/phase5-scope.md`, ADR-005 (in-house numerics) and
 - [x] Denoising (anisotropic diffusion, non-local means)
 
 ### Non-linear registration
-- [x] Demons / diffeomorphic Demons (ADR-002) (approximation: additive velocity update, no BCH term beyond first order, no convergence test; validated in 2-D only)
+- [x] Demons / diffeomorphic Demons (ADR-002) (approximation: additive velocity update, no BCH term beyond first order, no convergence test; 2-D validated; 3-D accuracy gap open: mean error 0.339 vox vs a 0.2 bound, test ignored)
 - [ ] LDDMM using `tpt-math` PDE solvers and `tpt-simd`
 - [ ] Atlas registration to MNI152 (atlas supplied per license audit)
 - [x] Deformation field I/O and composition (NIfTI DISPVECT read and write; not yet checked against ITK, ANTs or nibabel)
-- [ ] Validation on synthetic deformations (2-D recovery done; 3-D accuracy not measured)
+- [ ] Validation on synthetic deformations (2-D recovery done; 3-D recovery open: 0.339 vox mean error vs 0.2 bound, see ignored test in demons.rs)
 
 ### Brain extraction and segmentation
-- [ ] Atlas-based skull stripping (registration + morphology)
-- [ ] Tissue segmentation: GM / WM / CSF with partial volume estimation
+- [x] Atlas-based skull stripping (registration + morphology) (atlas resampling with a caller-supplied transform is done; the registration itself is the caller's step; no atlas bundled)
+- [x] Tissue segmentation: GM / WM / CSF (3-class Gaussian EM with ICM Potts MRF; partial volume estimation is not modelled, so posteriors are a soft approximation)
 - [ ] Level-set segmentation
-- [ ] Atlas-based tissue classification (priors)
+- [ ] Atlas-based tissue classification (priors) (not started)
 - [ ] Subcortical structure segmentation (decide scope)
 
 ### Surface pipeline
