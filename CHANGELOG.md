@@ -64,6 +64,11 @@ All notable changes to this project are documented here. The format follows
   normalisation, and 3-D non-local means denoising.
 - Docs: Phase 5 scope, ADR-005 (in-house numerics) and ADR-006
   (user-supplied atlases), and the topology-preserving isosurface study.
+- Process: diffeomorphic Demons registration (approximation of Vercauteren
+  et al. 2009; 2-D validated) and warp_image.
+- IO: NIfTI displacement field read and write (intent DISPVECT, mm
+  components; not yet checked against other readers).
+- Docs: ADR-007 (proposed) on input topology correction before extraction.
 - IO: in-house JPEG Baseline (8-bit sequential, grayscale and YCbCr) and JPEG
   Lossless (2-16 bit, grayscale) decoders for DICOM encapsulated pixel data.
   JPEG-LS and JPEG 2000 still return an unsupported error.

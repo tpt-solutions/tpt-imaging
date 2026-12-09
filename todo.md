@@ -275,7 +275,7 @@ Rules for every task: no FFI, no Apache-only / copyleft dependencies, `cargo den
 
 ## Phase 5: Full cortical reconstruction pipeline
 
-Scope and decisions: see `docs/phase5-scope.md`, ADR-005 (in-house numerics) and ADR-006 (user-supplied atlases). Done: 5.0 phantom and displacement fields, 5.1 preprocessing. Next: 5.2 Demons. Topology study: `docs/research/topology-preserving-isosurface.md`.
+Scope and decisions: see `docs/phase5-scope.md`, ADR-005 (in-house numerics) and ADR-006 (user-supplied atlases). Done: 5.0 phantom and displacement fields, 5.1 preprocessing, 5.2 Demons and displacement I/O. Next: 5.2 validation in 3-D, then brain extraction (5.3). Topology study: `docs/research/topology-preserving-isosurface.md`.
 
 ### Preprocessing
 - [x] N4 bias field correction (in-house B-spline fit and Cholesky solve, not `tpt-math`; simplified: no pyramid, no convergence test, no regularisation)
@@ -283,11 +283,11 @@ Scope and decisions: see `docs/phase5-scope.md`, ADR-005 (in-house numerics) and
 - [x] Denoising (anisotropic diffusion, non-local means)
 
 ### Non-linear registration
-- [ ] Demons / diffeomorphic Demons (ADR-002)
+- [x] Demons / diffeomorphic Demons (ADR-002) (approximation: additive velocity update, no BCH term beyond first order, no convergence test; validated in 2-D only)
 - [ ] LDDMM using `tpt-math` PDE solvers and `tpt-simd`
 - [ ] Atlas registration to MNI152 (atlas supplied per license audit)
-- [ ] Deformation field I/O and composition (in-memory displacement field with composition and exponentiation done; file I/O not yet)
-- [ ] Validation on synthetic deformations
+- [x] Deformation field I/O and composition (NIfTI DISPVECT read and write; not yet checked against ITK, ANTs or nibabel)
+- [ ] Validation on synthetic deformations (2-D recovery done; 3-D accuracy not measured)
 
 ### Brain extraction and segmentation
 - [ ] Atlas-based skull stripping (registration + morphology)
