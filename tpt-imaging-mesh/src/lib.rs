@@ -38,6 +38,7 @@ mod curvature;
 mod decimate;
 mod gifti;
 mod halfedge;
+mod hull;
 mod io;
 mod isosurface;
 mod manifold;
@@ -47,6 +48,7 @@ mod repair;
 mod smooth;
 mod sparse;
 mod sphere;
+mod sulcal;
 #[cfg(test)]
 mod testutil;
 mod thickness;
@@ -68,6 +70,7 @@ pub use marching_cubes::marching_cubes;
 pub use repair::{boundary_loops, fill_holes, find_defects, EdgeDefect, TopologyReport};
 pub use smooth::{laplacian_smooth, taubin_smooth};
 pub use sphere::{distortion, spherical_map, Distortion};
+pub use sulcal::{gyrification_index, sulcal_depth};
 pub use thickness::{cortical_thickness, Thickness, ThicknessMode};
 pub use topology::{genus, self_intersections};
 

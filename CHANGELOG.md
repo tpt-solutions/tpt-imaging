@@ -79,6 +79,10 @@ All notable changes to this project are documented here. The format follows
   point (`ThicknessMode::WhiteToPial`, default), or averaged with the
   paired pial-to-white distances (`ThicknessMode::Symmetric`). Streamline
   (Fischl-Dale) thickness is not implemented.
+- Mesh: `sulcal_depth` (distance from each vertex to the convex hull of the
+  surface) and `gyrification_index` (surface area over hull area). Both are
+  convex-hull proxies, not FreeSurfer's `sulc`. The hull is an in-house
+  incremental algorithm, O(n * faces), without conflict lists.
 - Known open: 3-D Demons recovery misses its accuracy bound on two
   fixtures (0.34 and 0.44 voxels against 0.2); both tests are ignored.
   Composition in place of the additive update was tested and did not help,

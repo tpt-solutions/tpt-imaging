@@ -303,7 +303,10 @@ Scope and decisions: see `docs/phase5-scope.md`, ADR-005 (in-house numerics) and
   distance, with an optional symmetric mode. Measured on concentric
   spheres (max deviation 0.0045 against 0.05). Streamline (Fischl-Dale)
   thickness is not implemented.
-- [ ] Curvature, sulcal depth, gyrification metrics
+- [x] Curvature, sulcal depth, gyrification metrics: curvature was already
+  done; sulcal depth (distance to the convex hull) and the gyrification index
+  (surface area over hull area) are convex-hull proxies. FreeSurfer's `sulc`
+  is not implemented, and nothing is validated against FreeSurfer yet.
 - [ ] Spherical inflation (conformal) and sphere registration to a template
 - [ ] Parcellation (Desikan-Killiany or equivalent; atlas data per license audit)
 - [ ] Surface-based statistics (per-parcel thickness, area, volume)
