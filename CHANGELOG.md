@@ -49,6 +49,14 @@ All notable changes to this project are documented here. The format follows
 - Python: `tpt-imaging-py` bindings (`tpt_imaging` package) built with pyo3
   0.29 and maturin, NumPy arrays in x-first order, and type stubs.
 - CLI: `tptimg convert` (DICOM series or file to any writable format).
+- IO: multi-frame DICOM (uncompressed and RLE Lossless) with frames as
+  slices; JPEG Extended 8-bit and 12-bit sequential decoding.
+- Mesh: optional `rayon` feature for marching cubes and tetrahedra, with
+  identical output to the serial path.
+- CLI: `-v`/`-q` verbosity, one-line progress on a terminal, documented
+  exit codes (input errors now exit 3), `tptimg completions <shell>` and
+  `tptimg man <dir>`.
+- Docs: runnable examples for 62 more public items in core and process.
 - IO: in-house JPEG Baseline (8-bit sequential, grayscale and YCbCr) and JPEG
   Lossless (2-16 bit, grayscale) decoders for DICOM encapsulated pixel data.
   JPEG-LS and JPEG 2000 still return an unsupported error.

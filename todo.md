@@ -107,12 +107,12 @@ Rules for every task: no FFI, no Apache-only / copyleft dependencies, `cargo den
 - [x] DICOM file parsing (in-house parser; the `dicom` crate was evaluated and not adopted, so no new licence to confirm)
 - [x] Transfer syntaxes: implicit VR LE, explicit VR LE/BE (plus deflated explicit LE)
 - [x] Encapsulated pixel data: RLE Lossless (8/16-bit, one sample per pixel)
-- [ ] Encapsulated pixel data: JPEG baseline/extended and JPEG Lossless (in-house decoders: baseline 8-bit sequential and lossless 2-16 bit done; 12-bit extended and progressive not yet)
+- [ ] Encapsulated pixel data: JPEG baseline/extended and JPEG Lossless (in-house decoders: baseline and extended 8/12-bit sequential, lossless 2-16 bit done; progressive not yet; the 12-bit path is tested only with a synthetic encoder)
 - [ ] Evaluate pure-Rust JPEG2000 decoders against license and zero-FFI policy (decision recorded in ADR; if none qualify, defer to Backlog)
 - [x] Series discovery and grouping (SeriesInstanceUID, ImageOrientationPatient)
 - [x] Slice sorting by position, slice spacing computation, gantry tilt / non-uniform spacing handling (non-uniform spacing is a typed error; tilt is a warning)
 - [ ] Rescale slope/intercept, photometric interpretation, bits stored/allocated (rescale and bits done; MONOCHROME1 values are returned as stored, not inverted)
-- [ ] Multi-frame and enhanced MR/CT objects (not started)
+- [ ] Multi-frame and enhanced MR/CT objects (multi-frame uncompressed and RLE done, with frames as slices; enhanced MR/CT objects not started)
 - [ ] DICOM-to-NIfTI geometry conversion (orientation, affine) verified (implemented and tested for the LPS to RAS sign flip; not validated against reference tools)
 - [x] PHI handling: option to strip/anonymize tags; never log patient data (`skip_phi`; patient tags redacted in `Debug`; errors carry no tag values)
 - [ ] Malformed-file robustness tests and fuzz targets (`cargo-fuzz`) (truncation and random-input tests with no panics done; six fuzz targets written and compile-checked, not run; the NIfTI target needs a seeded header to reach deep code)
@@ -190,7 +190,7 @@ Rules for every task: no FFI, no Apache-only / copyleft dependencies, `cargo den
 ### Isosurface extraction
 - [x] Marching Cubes (baseline) (table generated and committed, checked against the generator; marching tetrahedra also kept)
 - [ ] Topology-preserving variant (Custodio et al. / asymptotic-decider based; cite and study the paper)
-- [ ] Parallelized extraction with `rayon`
+- [x] Parallelized extraction with `rayon` (marching cubes and tetrahedra, feature `rayon`; BVH build not parallelised)
 - [x] Vertex welding and consistent orientation
 - [x] Sub-voxel placement and voxel-to-world transform
 - [ ] Tests: sphere, torus, nested shells, ambiguous-case cubes (sphere and ambiguous cases done for marching cubes; torus and nested shells tested on meshes, not from marching cubes output)
@@ -226,7 +226,7 @@ Rules for every task: no FFI, no Apache-only / copyleft dependencies, `cargo den
 ## Phase 4: CLI, Python bindings and v0.1.0 release (spec months 10-12)
 
 ### tpt-imaging-cli (`tptimg`)
-- [ ] `clap` command structure with subcommands
+- [x] `clap` command structure with subcommands
 - [x] `tptimg convert` (NIfTI/NRRD/Analyze; DICOM input pending)
 - [x] `tptimg info`
 - [x] `tptimg register` (translation or rigid; MSE, MI, NMI or NCC)
@@ -234,8 +234,8 @@ Rules for every task: no FFI, no Apache-only / copyleft dependencies, `cargo den
 - [x] `tptimg filter` (gaussian, mean, median)
 - [x] `tptimg segment` (seeded region growing)
 - [x] `tptimg mesh extract` (.obj, .ply, .stl)
-- [ ] Progress bars, logging verbosity, consistent exit codes
-- [ ] Shell completions and man pages
+- [x] Progress bars, logging verbosity, consistent exit codes (one-line phase progress on a terminal, -v/-q, documented exit codes)
+- [x] Shell completions and man pages (`tptimg completions <shell>`, `tptimg man <dir>`)
 - [x] CLI integration tests (5 end-to-end tests; `assert_cmd` not adopted)
 - [ ] Prebuilt binaries for Linux, macOS, Windows (x86_64 + aarch64)
 
