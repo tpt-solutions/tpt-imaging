@@ -104,9 +104,10 @@ fn filter_requires_exactly_one_choice_and_exits_with_usage_code() {
 }
 
 #[test]
-fn missing_input_exits_with_runtime_code() {
+fn missing_input_exits_with_input_code() {
     let out = tptimg(&["info", "does-not-exist.nii"]);
-    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(out.status.code(), Some(3));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("error:"));
 }
 
 #[test]
@@ -334,4 +335,159 @@ fn convert_dicom_series_directory_to_nifti() {
     // The first slice sits at LPS (-10, -20, 0), which is RAS (10, 20, 0).
     assert_eq!(back.geometry().origin(), &[10.0, 20.0, 0.0]);
     cleanup(&dir);
+}
+
+#[test]
+fn malformed_file_exits_with_input_code() {
+    let dir = temp_dir("badformat");
+    let input = dir.join("garbage.nii");
+    std::fs::write(&input, b"this is not a NIfTI header at all").unwrap();
+    let out = tptimg(&["info", input.to_str().unwrap()]);
+    assert_eq!(
+        out.status.code(),
+        Some(3),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    cleanup(&dir);
+}
+
+#[test]
+fn bad_argument_exits_with_usage_code() {
+    let dir = temp_dir("badarg");
+    let input = dir.join("in.nii");
+    write_phantom(&input);
+    let out = tptimg(&[
+        "segment",
+        input.to_str().unwrap(),
+        dir.join("o.nii").to_str().unwrap(),
+        "--seed",
+        "1,1,1",
+        "--lo",
+        "5",
+        "--hi",
+        "1",
+    ]);
+    assert_eq!(out.status.code(), Some(2));
+    let unknown = tptimg(&["info", "--no-such-flag"]);
+    assert_eq!(unknown.status.code(), Some(2));
+    cleanup(&dir);
+}
+
+#[test]
+fn unwritable_output_exits_with_output_code() {
+    let dir = temp_dir("outcode");
+    let input = dir.join("in.nii");
+    write_phantom(&input);
+    let output = dir.join("no-such-dir").join("out.nii");
+    let out = tptimg(&["convert", input.to_str().unwrap(), output.to_str().unwrap()]);
+    assert_eq!(
+        out.status.code(),
+        Some(4),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    cleanup(&dir);
+}
+
+#[test]
+fn quiet_keeps_errors_and_result_output() {
+    let out = tptimg(&["-q", "info", "does-not-exist.nii"]);
+    assert_eq!(out.status.code(), Some(3));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("error:"));
+
+    let dir = temp_dir("quiet");
+    let input = dir.join("in.nii");
+    write_phantom(&input);
+    let ok = tptimg(&["--quiet", "info", input.to_str().unwrap()]);
+    assert!(ok.status.success());
+    assert!(String::from_utf8_lossy(&ok.stdout).contains("shape:"));
+    cleanup(&dir);
+}
+
+#[test]
+fn quiet_and_verbose_conflict_is_a_usage_error() {
+    let out = tptimg(&["-q", "-v", "info", "x.nii"]);
+    assert_eq!(out.status.code(), Some(2));
+}
+
+#[test]
+fn verbose_reports_on_stderr_and_stdout_stays_empty() {
+    let dir = temp_dir("verbose");
+    let input = dir.join("in.nii");
+    let output = dir.join("out.nrrd");
+    write_phantom(&input);
+    let out = tptimg(&[
+        "-v",
+        "convert",
+        input.to_str().unwrap(),
+        output.to_str().unwrap(),
+    ]);
+    assert!(out.status.success());
+    assert!(out.stdout.is_empty(), "stdout: {:?}", out.stdout);
+    assert!(String::from_utf8_lossy(&out.stderr).contains("converting"));
+    cleanup(&dir);
+}
+
+#[test]
+fn default_run_is_silent_on_stderr_when_piped() {
+    let dir = temp_dir("silent");
+    let input = dir.join("in.nii");
+    let output = dir.join("out.nrrd");
+    write_phantom(&input);
+    let out = tptimg(&["convert", input.to_str().unwrap(), output.to_str().unwrap()]);
+    assert!(out.status.success());
+    assert_eq!(out.stdout, Vec::<u8>::new());
+    assert!(out.stderr.is_empty(), "stderr: {:?}", out.stderr);
+    cleanup(&dir);
+}
+
+#[test]
+fn completions_cover_every_shell() {
+    for shell in ["bash", "zsh", "fish", "powershell", "elvish"] {
+        let out = tptimg(&["completions", shell]);
+        assert!(
+            out.status.success(),
+            "{shell}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(!text.is_empty(), "{shell}: empty script");
+        assert!(
+            text.contains("tptimg"),
+            "{shell}: script does not name the binary"
+        );
+    }
+}
+
+#[test]
+fn completions_reject_an_unknown_shell() {
+    let out = tptimg(&["completions", "tcsh"]);
+    assert_eq!(out.status.code(), Some(2));
+}
+
+#[test]
+fn man_writes_top_level_and_subcommand_pages() {
+    let dir = temp_dir("man");
+    let target = dir.join("man1");
+    let out = tptimg(&["man", target.to_str().unwrap()]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let top = std::fs::read_to_string(target.join("tptimg.1")).expect("top-level page");
+    assert!(top.contains("tptimg"), "{top}");
+    assert!(target.join("tptimg-convert.1").exists());
+    assert!(target.join("tptimg-mesh-extract.1").exists());
+    cleanup(&dir);
+}
+
+#[test]
+fn help_documents_the_exit_codes() {
+    let out = tptimg(&["--help"]);
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains("Exit codes:"), "{text}");
+    assert!(text.contains("3  input error"), "{text}");
+    assert!(text.contains("5  numerical error"), "{text}");
 }

@@ -20,6 +20,8 @@ tpt-imaging-io.workspace = true
 tpt-imaging-process.workspace = true
 tpt-imaging-mesh.workspace = true
 clap.workspace = true
+clap_complete = "4.6"
+clap_mangen = "0.3"
 
 [lints]
 workspace = true
