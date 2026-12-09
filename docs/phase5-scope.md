@@ -141,23 +141,23 @@ They are estimates for planning, not commitments.
   parcel volume correlation (Target B).
 - Memory and time profile on a full-resolution T1.
 
-## 5. Decisions needed before work starts
+## 5. Decisions
 
-1. **Target.** Is Target A (white and pial surfaces, thickness, curvature) the
-   first release, with parcellation later? Recommended: yes.
-2. **Atlas and label data.** Confirm the MNI152 and Desikan-Killiany licence
-   audits, and choose: user-supplied only, or download on demand with checksums.
-   Recommended: user-supplied, because no audit has been done.
-3. **Numerics.** In-house B-spline and PDE solvers, or depend on `tpt-math`?
-   Recommended: in-house for now, matching the current decision for Nelder-Mead
-   and PCG, with an ADR recording it.
-4. **Validation data.** Which public T1 datasets will be used, and who runs
-   FreeSurfer to produce the reference outputs? Recommended: user runs FreeSurfer
-   locally; the repo stores only scripts and tolerances.
-5. **Clinical claims.** Research use only, with no clinical claim until a
-   separate validation study. Recommended: yes, and state it in the README.
-6. **Sequencing.** Start with 5.0 and 5.1 now. They do not depend on the open
-   licence questions and can be tested entirely on synthetic phantoms.
+Recorded decisions (maintainer, following the recommendations):
+
+1. **Target:** Target A first (white and pial surfaces, thickness, curvature);
+   parcellation later.
+2. **Atlas and label data:** user-supplied by default, with a documented
+   sidecar format. A project-authored open atlas is an optional later decision
+   that needs its own data audit. See ADR-006.
+3. **Numerics:** in-house B-spline and PDE solvers, not `tpt-math`. See ADR-005.
+4. **Validation:** the user runs FreeSurfer locally on public T1 data whose
+   terms they have checked. The repository stores only comparison code and
+   tolerances.
+5. **Clinical claims:** research use only. No clinical claim without a separate
+   validation study.
+6. **Sequencing:** 5.0 and 5.1 first, tested on synthetic phantoms. Topology
+   study in parallel (`docs/research/topology-preserving-isosurface.md`).
 
 ## 6. Recommended first steps
 
