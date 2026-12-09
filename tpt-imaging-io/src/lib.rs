@@ -35,6 +35,7 @@ use tpt_imaging_core::{Geometry, Image, Pixel};
 mod analyze;
 mod datatype;
 pub mod dicom;
+mod displacement;
 mod error;
 mod jpeg;
 #[cfg(feature = "mmap")]
@@ -50,6 +51,7 @@ pub use dicom::{
     read_dicom_series, DicomMetadata, DicomOptions, DicomSeries, PatientTags, SeriesSummary,
     TransferSyntax,
 };
+pub use displacement::{read_displacement, write_displacement};
 pub use error::{Error, Result};
 #[cfg(feature = "mmap")]
 pub use mmap::MappedVolume;

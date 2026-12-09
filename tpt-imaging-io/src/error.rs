@@ -21,6 +21,18 @@ pub enum Error {
         /// Largest gap between neighbouring slices, in millimetres.
         max_mm: f64,
     },
+    /// A NIfTI file is not a displacement field: its intent code is not
+    /// `NIFTI_INTENT_DISPVECT` (1006).
+    NotDisplacement {
+        /// The intent code found in the header.
+        intent: i32,
+    },
+    /// A displacement field must store three components in its fifth
+    /// dimension, one per spatial axis.
+    ComponentCount {
+        /// The size of the fifth dimension found in the header.
+        found: usize,
+    },
 }
 
 impl fmt::Display for Error {
@@ -33,6 +45,14 @@ impl fmt::Display for Error {
             Error::NonUniformSpacing { min_mm, max_mm } => write!(
                 f,
                 "DICOM slice spacing varies from {min_mm} to {max_mm} mm; resampling is not performed"
+            ),
+            Error::NotDisplacement { intent } => write!(
+                f,
+                "NIfTI intent code {intent} is not a displacement field (expected 1006)"
+            ),
+            Error::ComponentCount { found } => write!(
+                f,
+                "displacement field has {found} components in dimension 5, expected 3"
             ),
         }
     }

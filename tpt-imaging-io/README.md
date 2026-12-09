@@ -15,6 +15,7 @@ and no GDCM, ITK, or DCMTK dependency.
 | NIfTI-2 | `.nii`, `.nii.gz` | yes | yes (`write_nifti2`) |
 | NRRD | `.nrrd` (attached), `.nhdr` with a detached `.raw` | yes | yes |
 | Analyze 7.5 | `.hdr` with a matching `.img` | yes | yes |
+| NIfTI displacement field | `.nii`, `.nii.gz` (intent `DISPVECT`, 1006) | yes | yes |
 | DICOM | `.dcm` or any Part 10 file, series directories | yes (JPEG Baseline, Extended and Lossless decoded in-house) | no |
 
 Gzip compression is detected from the file's magic bytes, so `.nii.gz` works
@@ -50,6 +51,8 @@ write_image("brain.nrrd", &img, DataType::F32).unwrap();
 | `inspect(path)` | Read the header only, returning `ImageInfo` |
 | `write_image(path, &image, datatype)` | Write an image; the output extension selects the format |
 | `write_nifti2(path, &image, datatype)` | Write NIfTI-2 explicitly |
+| `write_displacement(path, &field, &geometry)` | Write a `DisplacementField` as a NIfTI displacement file (millimetres) |
+| `read_displacement(path)` | Read one back as `(DisplacementField, Geometry)` in voxel units |
 | `read_dicom_series::<T>(dir, uid, &opts)` | Read one DICOM series into a RAS+ volume |
 | `read_dicom_file` / `read_dicom_bytes` | Read a single DICOM object |
 | `list_dicom_series(dir)` | List the series in a directory |
