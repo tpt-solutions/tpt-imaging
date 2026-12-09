@@ -13,10 +13,9 @@
 //! Unlike Marching Cubes, this needs no 256-entry lookup table. It can produce
 //! more triangles, and it does not yet have topology-preserving variants.
 
-use std::collections::HashMap;
-
 use tpt_imaging_core::{Image, Pixel};
 
+use crate::weld::{map_slabs, merge, Slab};
 use crate::{add, cross, dot, scale, sub, Error, Point, Result, TriMesh};
 
 /// Tetrahedra of the Kuhn split of a cube. Corner `i` sits at
@@ -43,6 +42,13 @@ const TETS: [[usize; 4]; 6] = [
 /// assert!(ManifoldMesh::new(mesh).is_ok());
 /// ```
 pub fn marching_tetrahedra<T: Pixel>(img: &Image<T>, iso: f64) -> Result<TriMesh> {
+    marching_tetrahedra_with(img, iso, cfg!(feature = "rayon"))
+}
+
+/// Marching tetrahedra with the slab scheduling chosen by `parallel`.
+///
+/// Without the `rayon` feature `parallel` has no effect. Both settings give the same mesh.
+fn marching_tetrahedra_with<T: Pixel>(img: &Image<T>, iso: f64, parallel: bool) -> Result<TriMesh> {
     if img.rank() != 3 {
         return Err(Error::Invalid(
             "marching tetrahedra needs a 3-D image".into(),
@@ -63,11 +69,8 @@ pub fn marching_tetrahedra<T: Pixel>(img: &Image<T>, iso: f64) -> Result<TriMesh
         ]
     };
 
-    let mut vertices: Vec<Point> = Vec::new();
-    let mut welded: HashMap<(usize, usize), u32> = HashMap::new();
-    let mut faces: Vec<[u32; 3]> = Vec::new();
-
-    for z in 0..shape[2] - 1 {
+    let slab = |z: usize| -> Slab {
+        let mut out = Slab::default();
         for y in 0..shape[1] - 1 {
             for x in 0..shape[0] - 1 {
                 let corner: [usize; 8] = std::array::from_fn(|i| {
@@ -83,27 +86,29 @@ pub fn marching_tetrahedra<T: Pixel>(img: &Image<T>, iso: f64) -> Result<TriMesh
                     if n_in == 0 || n_in == 4 {
                         continue;
                     }
-                    let tris = triangles_for(inside);
-                    for tri in tris {
+                    for tri in triangles_for(inside) {
                         let mut idx = [0u32; 3];
                         for (k, &(a, b)) in tri.iter().enumerate() {
-                            idx[k] = edge_vertex(
+                            idx[k] = weld_edge(
+                                &mut out,
                                 (ids[a], ids[b]),
                                 (pos[a], pos[b]),
                                 (vals[a], vals[b]),
                                 iso,
                                 &to_physical,
-                                &mut welded,
-                                &mut vertices,
                             );
                         }
-                        orient(&mut idx, inside, &pos, &to_physical, &vertices);
-                        faces.push(idx);
+                        let corners = idx.map(|v| out.point(v));
+                        orient(&mut idx, inside, &pos, &to_physical, corners);
+                        out.push_face(idx);
                     }
                 }
             }
         }
-    }
+        out
+    };
+    let slabs = map_slabs(shape[2] - 1, parallel, slab);
+    let (vertices, faces) = merge(slabs);
     TriMesh::new(vertices, faces)
 }
 
@@ -129,31 +134,26 @@ fn triangles_for(inside: [bool; 4]) -> Vec<[(usize, usize); 3]> {
     }
 }
 
-/// Returns the welded vertex on the grid edge between two corners, creating it on first use.
-fn edge_vertex(
+/// Returns the slab-local vertex on the grid edge between two corners, creating it on first use.
+fn weld_edge(
+    slab: &mut Slab,
     ids: (usize, usize),
     pos: (Point, Point),
     vals: (f64, f64),
     iso: f64,
     to_physical: &tpt_imaging_core::Affine,
-    welded: &mut HashMap<(usize, usize), u32>,
-    vertices: &mut Vec<Point>,
 ) -> u32 {
     let key = if ids.0 < ids.1 {
         (ids.0, ids.1)
     } else {
         (ids.1, ids.0)
     };
-    if let Some(&v) = welded.get(&key) {
-        return v;
-    }
-    let t = (iso - vals.0) / (vals.1 - vals.0);
-    let p = add(pos.0, scale(sub(pos.1, pos.0), t));
-    let phys = to_physical.apply(&p);
-    let index = vertices.len() as u32;
-    vertices.push([phys[0], phys[1], phys[2]]);
-    welded.insert(key, index);
-    index
+    slab.vertex(key, || {
+        let t = (iso - vals.0) / (vals.1 - vals.0);
+        let p = add(pos.0, scale(sub(pos.1, pos.0), t));
+        let phys = to_physical.apply(&p);
+        [phys[0], phys[1], phys[2]]
+    })
 }
 
 /// Flips the triangle so its normal points from the inside region to the outside region.
@@ -162,11 +162,8 @@ fn orient(
     inside: [bool; 4],
     pos: &[Point; 4],
     to_physical: &tpt_imaging_core::Affine,
-    vertices: &[Point],
+    [a, b, c]: [Point; 3],
 ) {
-    let a = vertices[idx[0] as usize];
-    let b = vertices[idx[1] as usize];
-    let c = vertices[idx[2] as usize];
     let normal = cross(sub(b, a), sub(c, a));
 
     let centroid = |want: bool| {
@@ -192,6 +189,18 @@ mod tests {
     use super::*;
     use crate::{ClosedMesh, Genus0Mesh, ManifoldMesh};
     use tpt_imaging_core::{phantom, Geometry};
+
+    /// The slab schedule must not change the output: vertex order and faces match exactly.
+    #[test]
+    fn parallel_schedule_matches_serial_on_64_cubed_sphere() {
+        let img: Image<f32> =
+            phantom::sphere(&[64, 64, 64], &[31.5, 31.5, 31.5], 20.0, 1.0).unwrap();
+        let serial = marching_tetrahedra_with(&img, 0.5, false).unwrap();
+        let parallel = marching_tetrahedra_with(&img, 0.5, true).unwrap();
+        assert_ne!(serial.faces.len(), 0);
+        assert_eq!(serial.vertices, parallel.vertices);
+        assert_eq!(serial.faces, parallel.faces);
+    }
 
     #[test]
     fn sphere_surface_is_closed_genus_zero_and_outward() {

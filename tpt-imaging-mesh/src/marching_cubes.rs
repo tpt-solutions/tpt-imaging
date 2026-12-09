@@ -16,11 +16,10 @@
 //! Orientation matches [`marching_tetrahedra`](crate::marching_tetrahedra):
 //! normals point from the region `value >= iso` towards `value < iso`.
 
-use std::collections::HashMap;
-
 use tpt_imaging_core::{Affine, Image, Pixel};
 
 use crate::mc_table::TRI_TABLE;
+use crate::weld::{map_slabs, merge, Slab};
 use crate::{Error, Point, Result, TriMesh};
 
 /// Corner pairs of the 12 cube edges. Corner `i` sits at `(i & 1, (i >> 1) & 1, (i >> 2) & 1)`.
@@ -53,6 +52,13 @@ pub(crate) const EDGE_CORNERS: [(usize, usize); 12] = [
 /// assert!(ClosedMesh::new(ManifoldMesh::new(mesh).unwrap()).is_ok());
 /// ```
 pub fn marching_cubes<T: Pixel>(img: &Image<T>, iso: f64) -> Result<TriMesh> {
+    marching_cubes_with(img, iso, cfg!(feature = "rayon"))
+}
+
+/// Marching cubes with the slab scheduling chosen by `parallel`.
+///
+/// Without the `rayon` feature `parallel` has no effect. Both settings give the same mesh.
+fn marching_cubes_with<T: Pixel>(img: &Image<T>, iso: f64, parallel: bool) -> Result<TriMesh> {
     if img.rank() != 3 {
         return Err(Error::Invalid("marching cubes needs a 3-D image".into()));
     }
@@ -64,10 +70,8 @@ pub fn marching_cubes<T: Pixel>(img: &Image<T>, iso: f64) -> Result<TriMesh> {
     let values: Vec<f64> = img.data().iter().map(|v| v.to_f64()).collect();
     let to_physical = img.geometry().voxel_to_physical();
 
-    let mut welder = Welder::default();
-    let mut faces: Vec<[u32; 3]> = Vec::new();
-
-    for z in 0..shape[2] - 1 {
+    let slab = |z: usize| -> Slab {
+        let mut out = Slab::default();
         for y in 0..shape[1] - 1 {
             for x in 0..shape[0] - 1 {
                 let corner_ids: [usize; 8] = std::array::from_fn(|i| {
@@ -92,45 +96,37 @@ pub fn marching_cubes<T: Pixel>(img: &Image<T>, iso: f64) -> Result<TriMesh> {
                     let mut idx = [0u32; 3];
                     for (k, &e) in tri.iter().enumerate() {
                         let (a, b) = EDGE_CORNERS[e as usize];
-                        idx[k] = welder.vertex(corner(a), corner(b), iso, &to_physical);
+                        idx[k] = weld_edge(&mut out, corner(a), corner(b), iso, &to_physical);
                     }
-                    faces.push(idx);
+                    out.push_face(idx);
                 }
             }
         }
-    }
-    TriMesh::new(welder.vertices, faces)
+        out
+    };
+    let slabs = map_slabs(shape[2] - 1, parallel, slab);
+    let (vertices, faces) = merge(slabs);
+    TriMesh::new(vertices, faces)
 }
 
-/// Creates one vertex per grid edge crossing, shared by all cubes that touch the edge.
-#[derive(Default)]
-struct Welder {
-    ids: HashMap<(usize, usize), u32>,
-    vertices: Vec<Point>,
-}
-
-impl Welder {
-    fn vertex(
-        &mut self,
-        a: (usize, Point, f64),
-        b: (usize, Point, f64),
-        iso: f64,
-        to_physical: &Affine,
-    ) -> u32 {
-        // Order the endpoints by global index so every cube interpolates identically.
-        let (lo, hi) = if a.0 < b.0 { (a, b) } else { (b, a) };
-        let key = (lo.0, hi.0);
-        if let Some(&v) = self.ids.get(&key) {
-            return v;
-        }
+/// Returns the slab-local vertex where the iso-surface crosses the grid edge between two corners.
+///
+/// The endpoints are ordered by global index, so every cube interpolates the
+/// edge identically.
+fn weld_edge(
+    slab: &mut Slab,
+    a: (usize, Point, f64),
+    b: (usize, Point, f64),
+    iso: f64,
+    to_physical: &Affine,
+) -> u32 {
+    let (lo, hi) = if a.0 < b.0 { (a, b) } else { (b, a) };
+    slab.vertex((lo.0, hi.0), || {
         let t = (iso - lo.2) / (hi.2 - lo.2);
         let p: Point = std::array::from_fn(|k| lo.1[k] + t * (hi.1[k] - lo.1[k]));
         let phys = to_physical.apply(&p);
-        let index = self.vertices.len() as u32;
-        self.vertices.push([phys[0], phys[1], phys[2]]);
-        self.ids.insert(key, index);
-        index
-    }
+        [phys[0], phys[1], phys[2]]
+    })
 }
 
 /// Generator for the triangle table. Used by tests to check the committed table.
@@ -342,6 +338,7 @@ mod tests {
     use super::generator::{case_triangles, corner_pos, faces, render};
     use super::*;
     use crate::{add, cross, dot, scale, sub, ClosedMesh, Genus0Mesh, ManifoldMesh};
+    use std::collections::HashMap;
     use std::collections::HashSet;
     use tpt_imaging_core::{phantom, Geometry};
 
@@ -351,6 +348,19 @@ mod tests {
             .wrapping_mul(6_364_136_223_846_793_005)
             .wrapping_add(1_442_695_040_888_963_407);
         (*state >> 11) as f64 / (1u64 << 53) as f64
+    }
+
+    /// The slab schedule must not change the output: vertex order and faces match exactly.
+    #[test]
+    fn parallel_schedule_matches_serial_on_64_cubed_sphere() {
+        let img: Image<f32> =
+            phantom::sphere(&[64, 64, 64], &[31.5, 31.5, 31.5], 20.0, 1.0).unwrap();
+        let serial = marching_cubes_with(&img, 0.5, false).unwrap();
+        let parallel = marching_cubes_with(&img, 0.5, true).unwrap();
+        assert_ne!(serial.faces.len(), 0);
+        assert_eq!(serial.vertices, parallel.vertices);
+        assert_eq!(serial.faces, parallel.faces);
+        assert_eq!(marching_cubes(&img, 0.5).unwrap(), serial);
     }
 
     #[test]

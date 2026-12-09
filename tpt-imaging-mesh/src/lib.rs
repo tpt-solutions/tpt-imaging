@@ -21,6 +21,9 @@
 //! - [`spherical_map`], [`distortion`]: map a genus-0 mesh onto the unit sphere and measure the result.
 //! - [`read_gifti`], [`write_gifti`]: GIFTI surface files (ASCII and Base64Binary).
 //!
+//! The optional `rayon` feature runs isosurface extraction over z-slabs in
+//! parallel. Output is identical with and without it.
+//!
 //! Not yet implemented: the topology-preserving extractor (ADR-003), handle
 //! removal, and self-intersection resolution. Detection is available through
 //! [`self_intersections`].
@@ -47,6 +50,7 @@ mod sphere;
 #[cfg(test)]
 mod testutil;
 mod topology;
+mod weld;
 
 pub use bvh::{Bvh, NearestHit, RayHit};
 pub use curvature::{gaussian_curvature, mean_curvature};

@@ -10,9 +10,16 @@ readme = "README.md"
 keywords = ["isosurface", "marching-tetrahedra", "mesh", "manifold", "neuroimaging"]
 categories = ["science", "graphics", "algorithms"]
 
+[features]
+# Splits marching cubes and marching tetrahedra over z-slabs. Results are
+# identical to the serial build because the slabs are merged in a fixed order.
+default = []
+rayon = ["dep:rayon"]
+
 [dependencies]
 tpt-imaging-core.workspace = true
 libm.workspace = true
+rayon = { workspace = true, optional = true }
 
 [dev-dependencies]
 criterion = { version = "0.5", default-features = false }
