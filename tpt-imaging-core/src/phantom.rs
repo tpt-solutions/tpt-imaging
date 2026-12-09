@@ -9,6 +9,7 @@ use crate::coords::Coords;
 use crate::error::{Error, Result};
 use crate::image::Image;
 use crate::pixel::Pixel;
+use crate::rng::Rng;
 
 /// Fills a ball of `radius` voxels centred at `center` (voxel coordinates).
 ///
@@ -151,6 +152,128 @@ pub fn shepp_logan<T: Pixel>(n: usize) -> Result<Image<T>> {
     Image::from_vec(&[n, n], values)
 }
 
+/// Parameters for the synthetic tissue phantom made by [`tissue`].
+///
+/// The defaults give a T1-like contrast: WM brightest, then GM, then CSF.
+///
+/// ```
+/// use tpt_imaging_core::phantom::TissueOptions;
+/// let opts = TissueOptions { noise_sigma: 10.0, ..TissueOptions::default() };
+/// assert_eq!(opts.wm_mean, 1000.0);
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TissueOptions {
+    /// Mean intensity of cerebrospinal fluid (label 1).
+    pub csf_mean: f64,
+    /// Mean intensity of grey matter (label 2).
+    pub gm_mean: f64,
+    /// Mean intensity of white matter (label 3).
+    pub wm_mean: f64,
+    /// Strength `s` of the multiplicative bias field `exp(s * g(x))`, where `g`
+    /// is a quadratic in normalised coordinates in `[-1, 1]^3`. Zero disables it.
+    pub bias_strength: f64,
+    /// Standard deviation of additive Gaussian noise. It is applied to every
+    /// voxel, including the background. Zero disables it.
+    pub noise_sigma: f64,
+    /// Seed for the noise generator. The same seed gives the same image.
+    pub seed: u64,
+}
+
+impl Default for TissueOptions {
+    fn default() -> Self {
+        TissueOptions {
+            csf_mean: 250.0,
+            gm_mean: 600.0,
+            wm_mean: 1000.0,
+            bias_strength: 0.3,
+            noise_sigma: 0.0,
+            seed: 1,
+        }
+    }
+}
+
+/// Output of [`tissue`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct TissuePhantom<T: Pixel> {
+    /// Observed intensities: tissue mean times bias, plus noise.
+    pub intensity: Image<T>,
+    /// Ground-truth labels: 0 background, 1 CSF, 2 grey matter, 3 white matter.
+    pub labels: Image<u8>,
+    /// The multiplicative bias field that was applied (noise-free, ground truth).
+    pub bias: Image<f64>,
+}
+
+/// Generates a 3-D T1-like brain phantom with ground-truth labels.
+///
+/// The head is an ellipsoid made of nested shells: white matter in the core,
+/// a folded grey-matter band, a thin CSF layer, then background. The folds are
+/// a fixed sinusoidal function, so the output is deterministic apart from the
+/// noise, which is driven by `options.seed`.
+///
+/// Shell boundaries are given in normalised radius `r` (the head surface is
+/// near `r = 0.93`):
+///
+/// - WM where `r < 0.70 + 0.03 f`
+/// - GM where `r < 0.84 + 0.035 f`
+/// - CSF where `r < 0.93 + 0.02 f`
+///
+/// with `f` a fold function in `[-1, 1]`. The bias field and noise are added
+/// on top of the tissue means.
+///
+/// Returns [`Error::RankMismatch`] unless `shape` has rank 3.
+///
+/// ```
+/// use tpt_imaging_core::phantom::{tissue, TissueOptions};
+/// let p = tissue::<f32>(&[24, 24, 24], &TissueOptions::default()).unwrap();
+/// // Centre voxel is white matter, a corner is background.
+/// assert_eq!(p.labels.get(&[12, 12, 12]).unwrap(), 3);
+/// assert_eq!(p.labels.get(&[0, 0, 0]).unwrap(), 0);
+/// assert_eq!(p.intensity.shape(), &[24, 24, 24]);
+/// ```
+pub fn tissue<T: Pixel>(shape: &[usize], options: &TissueOptions) -> Result<TissuePhantom<T>> {
+    if shape.len() != 3 {
+        return Err(Error::RankMismatch {
+            expected: 3,
+            actual: shape.len(),
+        });
+    }
+    let means = [0.0, options.csf_mean, options.gm_mean, options.wm_mean];
+    let mut rng = Rng::new(options.seed);
+    let total: usize = shape.iter().product();
+    let mut intensity = Vec::with_capacity(total);
+    let mut labels = Vec::with_capacity(total);
+    let mut bias = Vec::with_capacity(total);
+    for idx in Coords::new(shape) {
+        let p: Vec<f64> = (0..3)
+            .map(|k| 2.0 * (idx[k] as f64 + 0.5) / shape[k] as f64 - 1.0)
+            .collect();
+        let (x, y, z) = (p[0], p[1], p[2]);
+        let r = libm::sqrt((x / 0.9) * (x / 0.9) + (y / 0.9) * (y / 0.9) + (z / 0.8) * (z / 0.8));
+        let fold = libm::sin(11.0 * x + 1.0) * libm::cos(9.0 * y) * libm::sin(10.0 * z + 0.5);
+        let label: u8 = if r < 0.70 + 0.03 * fold {
+            3
+        } else if r < 0.84 + 0.035 * fold {
+            2
+        } else {
+            u8::from(r < 0.93 + 0.02 * fold)
+        };
+        let g = 0.7 * x * x - 0.5 * y + 0.4 * x * z;
+        let b = libm::exp(options.bias_strength * g);
+        let mut value = means[usize::from(label)] * b;
+        if options.noise_sigma > 0.0 {
+            value += options.noise_sigma * rng.next_normal();
+        }
+        labels.push(label);
+        bias.push(b);
+        intensity.push(T::from_f64(value));
+    }
+    Ok(TissuePhantom {
+        intensity: Image::from_vec(shape, intensity)?,
+        labels: Image::from_vec(shape, labels)?,
+        bias: Image::from_vec(shape, bias)?,
+    })
+}
+
 fn check_center(shape: &[usize], center: &[f64]) -> Result<()> {
     if center.len() != shape.len() {
         return Err(Error::RankMismatch {
@@ -215,6 +338,66 @@ mod tests {
         assert!((max - 1.0).abs() < 1e-9);
         // Outside the head everything is zero.
         assert_eq!(img.get(&[0, 0]).unwrap(), 0.0);
+    }
+
+    #[test]
+    fn tissue_labels_nest_in_order_with_contrast() {
+        let p = tissue::<f64>(&[32, 32, 32], &TissueOptions::default()).unwrap();
+        let count = |l: u8| p.labels.data().iter().filter(|&&v| v == l).count();
+        // WM is the largest tissue (so its histogram mode is the WM peak).
+        assert!(count(3) > count(2) && count(2) > count(1) && count(1) > 0);
+        // Without bias or noise, every voxel equals its tissue mean.
+        let flat = TissueOptions {
+            bias_strength: 0.0,
+            ..TissueOptions::default()
+        };
+        let q = tissue::<f64>(&[32, 32, 32], &flat).unwrap();
+        for (&l, &v) in q.labels.data().iter().zip(q.intensity.data()) {
+            let want = [0.0, 250.0, 600.0, 1000.0][usize::from(l)];
+            assert_eq!(v, want);
+        }
+        assert!(q.bias.data().iter().all(|&b| b == 1.0));
+    }
+
+    #[test]
+    fn tissue_bias_field_is_multiplicative_ground_truth() {
+        let p = tissue::<f64>(&[16, 16, 16], &TissueOptions::default()).unwrap();
+        for ((&v, &l), &b) in p
+            .intensity
+            .data()
+            .iter()
+            .zip(p.labels.data())
+            .zip(p.bias.data())
+        {
+            if l == 3 {
+                assert!((v - 1000.0 * b).abs() < 1e-9);
+            }
+        }
+    }
+
+    #[test]
+    fn tissue_noise_is_seeded_and_reproducible() {
+        let opts = TissueOptions {
+            noise_sigma: 20.0,
+            seed: 5,
+            ..TissueOptions::default()
+        };
+        let a = tissue::<f32>(&[12, 12, 12], &opts).unwrap();
+        let b = tissue::<f32>(&[12, 12, 12], &opts).unwrap();
+        assert_eq!(a, b);
+        let c = tissue::<f32>(&[12, 12, 12], &TissueOptions { seed: 6, ..opts }).unwrap();
+        assert_ne!(a.intensity, c.intensity);
+    }
+
+    #[test]
+    fn tissue_requires_rank_three() {
+        assert_eq!(
+            tissue::<u8>(&[8, 8], &TissueOptions::default()).err(),
+            Some(Error::RankMismatch {
+                expected: 3,
+                actual: 2
+            })
+        );
     }
 
     #[test]

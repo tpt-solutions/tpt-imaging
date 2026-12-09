@@ -37,6 +37,7 @@ extern crate std;
 
 mod border;
 mod coords;
+mod displacement;
 mod error;
 mod geometry;
 mod image;
@@ -46,10 +47,12 @@ mod orientation;
 pub mod phantom;
 mod pixel;
 mod resample;
+mod rng;
 mod transform;
 
 pub use border::BorderPolicy;
 pub use coords::Coords;
+pub use displacement::DisplacementField;
 pub use error::{Error, Result};
 pub use geometry::Geometry;
 pub use image::{Image, ImageView, ImageViewMut};
@@ -58,6 +61,7 @@ pub use interp::Interpolator;
 pub use orientation::{orientation_code, reorient};
 pub use pixel::{Pixel, Rgb8};
 pub use resample::resample;
+pub use rng::Rng;
 pub use transform::Affine;
 
 /// Version of this crate, as declared in `Cargo.toml`.
