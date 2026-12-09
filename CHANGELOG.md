@@ -74,8 +74,8 @@ All notable changes to this project are documented here. The format follows
   caller-supplied transform; 3-class Gaussian EM tissue classification with
   an ICM Potts prior, optional N4 input; Dice overlap helpers. Partial
   volume is not modelled.
-- Known open: 3-D Demons recovery misses its accuracy bound (0.339 voxels
-  against 0.2); the test is ignored until resolved.
+- Known open: 3-D Demons recovery misses its accuracy bound on two
+  fixtures (0.34 and 0.44 voxels against 0.2); both tests are ignored.
 - IO: in-house JPEG Baseline (8-bit sequential, grayscale and YCbCr) and JPEG
   Lossless (2-16 bit, grayscale) decoders for DICOM encapsulated pixel data.
   JPEG-LS and JPEG 2000 still return an unsupported error.

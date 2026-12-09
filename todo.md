@@ -283,11 +283,11 @@ Scope and decisions: see `docs/phase5-scope.md`, ADR-005 (in-house numerics) and
 - [x] Denoising (anisotropic diffusion, non-local means)
 
 ### Non-linear registration
-- [x] Demons / diffeomorphic Demons (ADR-002) (approximation: additive velocity update, no BCH term beyond first order, no convergence test; 2-D validated; 3-D accuracy gap open: mean error 0.339 vox vs a 0.2 bound, test ignored)
+- [x] Demons / diffeomorphic Demons (ADR-002) (approximation: additive velocity update, no BCH term beyond first order, no convergence test; 2-D validated; 3-D accuracy gap open: mean error 0.34 vox on a radial fixture and 0.44 on an asymmetric one, against a 0.2 bound; both tests ignored; the likely cause is the additive velocity update in place of composition, not yet tested)
 - [ ] LDDMM using `tpt-math` PDE solvers and `tpt-simd`
 - [ ] Atlas registration to MNI152 (atlas supplied per license audit)
 - [x] Deformation field I/O and composition (NIfTI DISPVECT read and write; not yet checked against ITK, ANTs or nibabel)
-- [ ] Validation on synthetic deformations (2-D recovery done; 3-D recovery open: 0.339 vox mean error vs 0.2 bound, see ignored test in demons.rs)
+- [ ] Validation on synthetic deformations (2-D recovery done; 3-D recovery open: 0.34 vox (radial) and 0.44 vox (asymmetric) mean error vs 0.2 bound, both ignored in demons.rs; a tangential diagnosis and a parameter sweep found no setting that meets the bound without overfitting)
 
 ### Brain extraction and segmentation
 - [x] Atlas-based skull stripping (registration + morphology) (atlas resampling with a caller-supplied transform is done; the registration itself is the caller's step; no atlas bundled)
