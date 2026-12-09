@@ -5,10 +5,14 @@
 //! - Sequential Huffman baseline (ITU-T T.81 process 1): SOF0, or SOF1 with
 //!   8-bit precision. One or three components, any sampling factors. Chroma is
 //!   upsampled by nearest neighbour. Restart markers are supported.
+//! - Sequential Huffman extended (T.81 process 2 and 4): SOF0 or SOF1 with 8-bit
+//!   or 12-bit precision, one component only for 12-bit. Used for DICOM
+//!   JPEG Extended (1.2.840.10008.1.2.4.51). The decoder is the same as the
+//!   baseline one, with the precision taken from the frame header.
 //! - Lossless, non-hierarchical Huffman (T.81 process 14): SOF3, one component,
 //!   2 to 16 bits, predictors 1 to 7 and the point transform.
 //!
-//! Progressive, hierarchical, arithmetic-coded and 12-bit streams return
+//! Progressive, hierarchical, arithmetic-coded and DNL-based streams return
 //! [`Error::Unsupported`]. A stream that ends early is an error, and no partial
 //! image is returned.
 
@@ -34,13 +38,15 @@ const ZIGZAG: [usize; 64] = [
 pub(crate) enum Process {
     /// Sequential Huffman, 8-bit (SOF0 or SOF1).
     Baseline,
+    /// Sequential Huffman, 8 or 12-bit (SOF0 or SOF1).
+    Extended,
     /// Lossless non-hierarchical Huffman (SOF3).
     Lossless,
 }
 
 /// A decoded image. Samples are interleaved and row-major, with `precision`
-/// significant bits each. YCbCr streams with three components are returned as
-/// RGB.
+/// significant bits each. 8-bit YCbCr streams with three components are
+/// returned as RGB.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Decoded {
     pub(crate) width: usize,
@@ -90,14 +96,11 @@ pub(crate) fn decode(data: &[u8], expect: Process) -> Result<Decoded> {
             }
             0xE0..=0xEF | 0xFE => segment(data, after)?.1,
             0xC0 | 0xC1 | 0xC3 => {
-                let process = if marker == 0xC3 {
-                    Process::Lossless
-                } else {
-                    Process::Baseline
+                let process = match (marker, expect) {
+                    (0xC3, Process::Lossless) => Process::Lossless,
+                    (0xC0 | 0xC1, Process::Baseline | Process::Extended) => expect,
+                    _ => return invalid("JPEG process does not match the DICOM transfer syntax"),
                 };
-                if process != expect {
-                    return invalid("JPEG process does not match the DICOM transfer syntax");
-                }
                 if st.frame.is_some() {
                     return unsupported("JPEG with more than one frame");
                 }
@@ -122,7 +125,7 @@ pub(crate) fn decode(data: &[u8], expect: Process) -> Result<Decoded> {
                     st.covered[sc.index] = true;
                 }
                 match frame.process {
-                    Process::Baseline => baseline::decode_scan(
+                    Process::Baseline | Process::Extended => baseline::decode_scan(
                         frame,
                         &scan,
                         &st.tables,
@@ -211,11 +214,12 @@ impl Frame {
     }
 }
 
-/// Padded sample plane of one component, 8-bit, written block by block.
+/// Padded sample plane of one component, written block by block. Samples
+/// are held as `u16` so that 12-bit streams fit.
 #[derive(Debug, Clone)]
 struct Plane {
     stride: usize,
-    data: Vec<u8>,
+    data: Vec<u16>,
 }
 
 impl Plane {
@@ -490,6 +494,9 @@ fn parse_frame(p: &[u8], process: Process) -> Result<Frame> {
         Process::Baseline if precision != 8 => {
             return unsupported(format!("JPEG precision {precision} (only 8-bit baseline)"));
         }
+        Process::Extended if precision != 8 && precision != 12 => {
+            return unsupported(format!("JPEG precision {precision} (only 8 and 12 bit)"));
+        }
         Process::Lossless if !(2..=16).contains(&precision) => {
             return invalid("JPEG lossless precision must be 2 to 16 bits");
         }
@@ -535,7 +542,9 @@ fn start_frame(st: &mut State, frame: Frame, stream_len: usize) -> Result<()> {
     let (mx, my) = frame.mcus();
     let min_bits = match frame.process {
         // Each block decodes a DC symbol and an AC symbol, at least two bits.
-        Process::Baseline => 2 * frame.comps.iter().map(|c| c.h * c.v).sum::<usize>() * mx * my,
+        Process::Baseline | Process::Extended => {
+            2 * frame.comps.iter().map(|c| c.h * c.v).sum::<usize>() * mx * my
+        }
         Process::Lossless => frame.width * frame.height,
     };
     if min_bits > 8 * stream_len {
@@ -543,7 +552,7 @@ fn start_frame(st: &mut State, frame: Frame, stream_len: usize) -> Result<()> {
     }
     st.covered = vec![false; frame.comps.len()];
     match frame.process {
-        Process::Baseline => {
+        Process::Baseline | Process::Extended => {
             st.planes = frame
                 .comps
                 .iter()
@@ -580,7 +589,7 @@ fn parse_scan(p: &[u8], frame: &Frame) -> Result<Scan> {
     let ss = p[1 + 2 * ns];
     let al = p[3 + 2 * ns] & 15;
     match frame.process {
-        Process::Baseline => {
+        Process::Baseline | Process::Extended => {
             if ss != 0 {
                 return invalid("baseline JPEG scan has a spectral selection");
             }
@@ -612,10 +621,13 @@ fn finish(st: State) -> Result<Decoded> {
         return invalid("a JPEG component has no scan data");
     }
     match frame.process {
-        Process::Baseline => {
+        Process::Baseline | Process::Extended => {
             let nc = frame.comps.len();
             if nc != 1 && nc != 3 {
                 return unsupported(format!("JPEG with {nc} components"));
+            }
+            if nc == 3 && frame.precision != 8 {
+                return unsupported(format!("{}-bit JPEG with colour", frame.precision));
             }
             let ycc = is_ycc(frame, st.adobe);
             Ok(baseline::assemble(frame, &st.planes, ycc))

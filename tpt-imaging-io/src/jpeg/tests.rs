@@ -443,3 +443,138 @@ fn mutated_streams_never_panic() {
         }
     }
 }
+
+/// Bit writer for the test encoder. Adds a stuffed zero byte after each 0xFF.
+#[derive(Default)]
+struct BitOut {
+    out: Vec<u8>,
+    acc: u32,
+    n: u32,
+}
+
+impl BitOut {
+    fn put(&mut self, v: u32, len: u32) {
+        for i in (0..len).rev() {
+            self.acc = (self.acc << 1) | ((v >> i) & 1);
+            self.n += 1;
+            if self.n == 8 {
+                self.push_byte();
+            }
+        }
+    }
+
+    fn push_byte(&mut self) {
+        let b = self.acc as u8;
+        self.out.push(b);
+        if b == 0xFF {
+            self.out.push(0);
+        }
+        self.acc = 0;
+        self.n = 0;
+    }
+
+    /// Pads the last byte with one bits, as T.81 requires.
+    fn finish(mut self) -> Vec<u8> {
+        while self.n != 0 {
+            self.acc = (self.acc << 1) | 1;
+            self.n += 1;
+            if self.n == 8 {
+                self.push_byte();
+            }
+        }
+        self.out
+    }
+}
+
+/// Test-only sequential Huffman encoder for grayscale images made of constant
+/// 8x8 blocks. `blocks` holds one value per block in raster order, and `marker`
+/// is SOF0 (`0xC0`) or SOF1 (`0xC1`). The DC table has sixteen 4-bit codes and
+/// the AC table has only EOB, so each block carries its DC difference alone.
+/// With unit quantisers, the decoded block is exactly its constant. This gives
+/// an exact 12-bit fixture, because no encoder here writes 12-bit JPEG.
+pub(crate) fn encode_constant_blocks(
+    blocks: &[u16],
+    w: usize,
+    h: usize,
+    precision: u8,
+    marker: u8,
+) -> Vec<u8> {
+    let mut out = vec![0xFF, 0xD8];
+    // DQT: table 0, all ones.
+    out.extend([0xFF, 0xDB, 0, 67, 0]);
+    out.extend([1u8; 64]);
+    // SOF: one component, sampling 1x1, quantisation table 0.
+    out.extend([
+        0xFF,
+        marker,
+        0,
+        11,
+        precision,
+        (h >> 8) as u8,
+        h as u8,
+        (w >> 8) as u8,
+        w as u8,
+        1,
+        1,
+        0x11,
+        0,
+    ]);
+    // DC table 0: all sixteen symbols get 4-bit codes equal to their values.
+    let mut dc_counts = [0u8; 16];
+    dc_counts[3] = 16;
+    out.extend([0xFF, 0xC4, 0, 35, 0x00]);
+    out.extend(dc_counts);
+    out.extend(0u8..16);
+    // AC table 0: EOB alone, with the one-bit code 0.
+    let mut ac_counts = [0u8; 16];
+    ac_counts[0] = 1;
+    out.extend([0xFF, 0xC4, 0, 20, 0x10]);
+    out.extend(ac_counts);
+    out.push(0x00);
+    // SOS: one component, DC table 0 and AC table 0, full spectral range.
+    out.extend([0xFF, 0xDA, 0, 8, 1, 1, 0x00, 0, 63, 0]);
+
+    let mut bits = BitOut::default();
+    let mut prev = 0i32;
+    let half = 1i32 << (precision - 1);
+    for &v in blocks {
+        // A constant block of value v has DC coefficient 8 * (v - half).
+        let dc = (i32::from(v) - half) * 8;
+        let diff = dc - prev;
+        prev = dc;
+        let t = 32 - diff.unsigned_abs().leading_zeros();
+        bits.put(t, 4);
+        if t > 0 {
+            let value = if diff >= 0 { diff } else { diff + (1 << t) - 1 };
+            bits.put(value as u32, t);
+        }
+        bits.put(0, 1);
+    }
+    out.extend(bits.finish());
+    out.extend([0xFF, 0xD9]);
+    out
+}
+
+#[test]
+fn extended_process_decodes_eight_and_twelve_bit_streams() {
+    // An 8-bit SOF0 stream is also a valid extended stream.
+    assert_eq!(
+        decode(GRAY16, Process::Extended).unwrap(),
+        baseline(GRAY16).unwrap()
+    );
+    // Constant blocks at 12-bit levels, including the extremes.
+    let blocks = [4095u16, 1, 3000, 2048];
+    let stream = encode_constant_blocks(&blocks, 16, 16, 12, 0xC1);
+    let img = decode(&stream, Process::Extended).unwrap();
+    assert_eq!(
+        (img.width, img.height, img.components, img.precision),
+        (16, 16, 1, 12)
+    );
+    for (i, &v) in img.samples.iter().enumerate() {
+        let block = (i / 16 / 8) * 2 + (i % 16) / 8;
+        assert_eq!(v, blocks[block], "sample {i}");
+    }
+    // The baseline syntax is 8-bit only.
+    let err = decode(&stream, Process::Baseline).unwrap_err();
+    assert!(matches!(err, crate::error::Error::Unsupported(_)), "{err}");
+}

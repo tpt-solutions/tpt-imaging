@@ -3,13 +3,15 @@
 //! Parses Part 10 files and raw datasets in implicit VR little endian,
 //! explicit VR little endian, explicit VR big endian (retired) and deflated
 //! explicit VR little endian. Pixel data is decoded for uncompressed transfer
-//! syntaxes, for RLE Lossless (8 and 16 bit, one sample per pixel), and for
-//! JPEG Baseline (8 bit, sequential Huffman) and JPEG Lossless (SOF3, process 14,
-//! up to 16 bit). The JPEG decoders are in-house and pure Rust.
+//! syntaxes, for RLE Lossless (8 and 16 bit, one sample per pixel), for JPEG
+//! Baseline (8 bit, sequential Huffman), JPEG Extended (8 or 12 bit, sequential
+//! Huffman) and JPEG Lossless (SOF3, process 14, up to 16 bit). The JPEG decoders
+//! are in-house and pure Rust.
 //!
-//! JPEG-LS and JPEG 2000 are not implemented. Files that use them return
-//! [`Error::Unsupported`]. JPEG streams with colour (`SamplesPerPixel` above 1)
-//! also return `Unsupported`.
+//! JPEG-LS, JPEG 2000 and progressive JPEG are not implemented. Files that use
+//! them return [`Error::Unsupported`]. Colour data (`SamplesPerPixel` above 1,
+//! including RGB and YBR) also returns `Unsupported`: the [`Image`] type holds one
+//! value per voxel, so channels are never dropped silently.
 //!
 //! Decisions:
 //!
@@ -21,8 +23,14 @@
 //!   and are never resampled. A non-zero gantry tilt adds a warning.
 //! - Coordinates follow the crate's RAS+ convention. DICOM LPS values are
 //!   converted by negating x and y, including the origin.
-//! - Multi-frame objects and colour data (`SamplesPerPixel` above 1) are not
-//!   supported.
+//! - Multi-frame objects (`NumberOfFrames` above 1) are read for uncompressed
+//!   and RLE Lossless data. Each frame is one slice of the third axis. Frame
+//!   positions come from `PerFrameFunctionalGroupsSequence` when present. Without
+//!   them the origin is the top-level `ImagePositionPatient`, and frames are
+//!   spaced by `SpacingBetweenSlices`, with a warning. Without either, the object
+//!   is rejected with [`Error::Invalid`] rather than given invented geometry.
+//!   Orientation and pixel spacing fall back to the shared and per-frame groups.
+//!   Multi-frame JPEG is unsupported.
 //! - Patient tags are read into the metadata unless `skip_phi` is set. Error
 //!   messages never include tag values, and the patient tag type redacts its
 //!   `Debug` output.
@@ -75,6 +83,11 @@ const SLICE_THICKNESS: u32 = tag_of(0x0018, 0x0050);
 const SPACING_BETWEEN_SLICES: u32 = tag_of(0x0018, 0x0088);
 const GANTRY_TILT: u32 = tag_of(0x0018, 0x1120);
 const PIXEL_DATA: u32 = tag_of(0x7FE0, 0x0010);
+const SHARED_GROUPS: u32 = tag_of(0x5200, 0x9229);
+const PER_FRAME_GROUPS: u32 = tag_of(0x5200, 0x9230);
+const PIXEL_MEASURES_SEQ: u32 = tag_of(0x0028, 0x9110);
+const PLANE_POSITION_SEQ: u32 = tag_of(0x0020, 0x9113);
+const PLANE_ORIENTATION_SEQ: u32 = tag_of(0x0020, 0x9116);
 
 /// Value representations known to the parser. Explicit VR data with any other
 /// code is rejected, which catches misread offsets early.
@@ -103,6 +116,8 @@ pub enum TransferSyntax {
     /// JPEG Lossless, non-hierarchical, first-order prediction
     /// (`1.2.840.10008.1.2.4.70`). Also decodes the other predictors.
     JpegLossless,
+    /// JPEG Extended, sequential Huffman, 8 or 12 bit (`1.2.840.10008.1.2.4.51`).
+    JpegExtended,
 }
 
 impl TransferSyntax {
@@ -117,6 +132,7 @@ impl TransferSyntax {
             "1.2.840.10008.1.2.5" => Self::RleLossless,
             "1.2.840.10008.1.2.4.50" => Self::JpegBaseline,
             "1.2.840.10008.1.2.4.70" => Self::JpegLossless,
+            "1.2.840.10008.1.2.4.51" => Self::JpegExtended,
             _ => return None,
         })
     }
@@ -131,6 +147,7 @@ impl TransferSyntax {
             Self::RleLossless => "1.2.840.10008.1.2.5",
             Self::JpegBaseline => "1.2.840.10008.1.2.4.50",
             Self::JpegLossless => "1.2.840.10008.1.2.4.70",
+            Self::JpegExtended => "1.2.840.10008.1.2.4.51",
         }
     }
 
@@ -427,6 +444,110 @@ fn read_header(c: &mut Cursor<'_>, explicit: bool) -> Result<Header> {
     })
 }
 
+/// Walks the items of the sequence at the cursor. For each item, returns the
+/// values of the element that ends `path`, entering the sequences named before it.
+/// The walk stops at the sequence delimiter or at the end of the buffer.
+fn sequence_items<'a>(
+    c: &mut Cursor<'a>,
+    explicit: bool,
+    path: &[u32],
+    depth: u32,
+) -> Result<Vec<Vec<&'a [u8]>>> {
+    if depth > MAX_DEPTH {
+        return invalid("DICOM sequences are nested too deeply");
+    }
+    let mut items = Vec::new();
+    while c.remaining() > 0 {
+        let h = read_header(c, explicit)?;
+        if h.tag == SEQ_DELIM {
+            break;
+        }
+        if h.tag != ITEM {
+            return invalid("unexpected element inside a DICOM sequence");
+        }
+        let mut vals = Vec::new();
+        match h.len {
+            Some(len) => {
+                let s = c.take(len)?;
+                let whole: &'a [u8] = c.b;
+                let mut item = Cursor {
+                    b: &whole[..s + len],
+                    pos: s,
+                    be: c.be,
+                };
+                item_values(&mut item, explicit, path, depth, &mut vals, false)?;
+            }
+            None => item_values(c, explicit, path, depth, &mut vals, true)?,
+        }
+        items.push(vals);
+    }
+    Ok(items)
+}
+
+/// Reads the elements of one sequence item for `sequence_items`. An undefined-length
+/// item ends at its delimiter. A defined-length item ends at the buffer end.
+fn item_values<'a>(
+    c: &mut Cursor<'a>,
+    explicit: bool,
+    path: &[u32],
+    depth: u32,
+    vals: &mut Vec<&'a [u8]>,
+    undefined: bool,
+) -> Result<()> {
+    loop {
+        if c.remaining() == 0 {
+            return if undefined {
+                invalid("DICOM item is truncated")
+            } else {
+                Ok(())
+            };
+        }
+        let h = read_header(c, explicit)?;
+        if h.tag == ITEM_DELIM {
+            return if undefined {
+                Ok(())
+            } else {
+                invalid("DICOM item delimiter inside a defined-length item")
+            };
+        }
+        if h.tag >> 16 == 0xFFFE {
+            return invalid("unexpected item structure inside a DICOM sequence");
+        }
+        if h.tag == path[0] {
+            if path.len() == 1 {
+                let len = h.len.ok_or_else(|| {
+                    Error::Invalid("undefined length in a functional group value".into())
+                })?;
+                let s = c.take(len)?;
+                let whole: &'a [u8] = c.b;
+                vals.push(&whole[s..s + len]);
+            } else {
+                let nested = match h.len {
+                    Some(len) => {
+                        let s = c.take(len)?;
+                        let whole: &'a [u8] = c.b;
+                        let mut sub = Cursor {
+                            b: &whole[..s + len],
+                            pos: s,
+                            be: c.be,
+                        };
+                        sequence_items(&mut sub, explicit, &path[1..], depth + 1)?
+                    }
+                    None => sequence_items(c, explicit, &path[1..], depth + 1)?,
+                };
+                vals.extend(nested.into_iter().flatten());
+            }
+        } else {
+            match h.len {
+                Some(len) => {
+                    c.take(len)?;
+                }
+                None => skip_sequence(c, explicit, depth)?,
+            }
+        }
+    }
+}
+
 /// Reads elements until the end of the buffer (top level) or an item delimiter
 /// (nested item). Top-level elements are pushed to `sink`. Nested data is walked
 /// but not kept.
@@ -474,7 +595,21 @@ fn read_dataset(
                     },
                 ));
             }
-            None => skip_sequence(c, explicit, depth)?,
+            None => {
+                // Kept as a range so that functional groups can be read later.
+                let start = c.pos;
+                skip_sequence(c, explicit, depth)?;
+                if top {
+                    sink.push((
+                        h.tag,
+                        Element {
+                            start,
+                            end: c.pos,
+                            fragments: None,
+                        },
+                    ));
+                }
+            }
             Some(len) => {
                 let start = c.take(len)?;
                 if top {
@@ -563,7 +698,7 @@ fn parse_file(mut bytes: Vec<u8>, opts: DicomOptions) -> Result<DicomFile> {
         let uid = uid.ok_or_else(|| Error::Invalid("file meta has no TransferSyntaxUID".into()))?;
         let Some(declared) = TransferSyntax::from_uid(&uid) else {
             return unsupported(format!(
-                "transfer syntax {uid} (only uncompressed, RLE Lossless and JPEG Baseline or Lossless are implemented)"
+                "transfer syntax {uid} (only uncompressed, RLE Lossless and JPEG Baseline, Extended or Lossless are implemented)"
             ));
         };
         if declared == TransferSyntax::DeflatedExplicitLittle {
@@ -616,10 +751,9 @@ impl DicomFile {
         self.bytes.get(e.start..e.end)
     }
 
-    fn fragments(&self, tag: u32) -> Option<Vec<&[u8]>> {
-        let e = self.elements.get(&tag)?;
-        let frags = e.fragments.as_ref()?;
-        frags.iter().map(|&(s, t)| self.bytes.get(s..t)).collect()
+    /// Byte ranges of the items of encapsulated pixel data, offset table included.
+    fn fragment_ranges(&self, tag: u32) -> Option<&[(usize, usize)]> {
+        self.elements.get(&tag)?.fragments.as_deref()
     }
 
     fn text(&self, tag: u32) -> Option<String> {
@@ -638,23 +772,24 @@ impl DicomFile {
 
     /// Backslash-separated decimal string values. Any non-finite entry is `None`.
     fn decimals(&self, tag: u32) -> Option<Vec<f64>> {
-        let t = self.text(tag)?;
-        t.split('\\')
-            .map(|p| p.trim().parse::<f64>().ok().filter(|v| v.is_finite()))
-            .collect()
+        decimals_of(self.value(tag)?)
     }
 
     fn decimal(&self, tag: u32) -> Option<f64> {
         self.decimals(tag)?.first().copied()
     }
 
-    fn integer(&self, tag: u32) -> Option<i64> {
-        self.text(tag)?.parse().ok()
-    }
-
     fn series_uid(&self) -> Option<String> {
         self.text(SERIES_UID).filter(|s| !s.is_empty())
     }
+}
+
+/// Backslash-separated decimal string values. Any non-finite entry is `None`.
+fn decimals_of(b: &[u8]) -> Option<Vec<f64>> {
+    text_of(b)
+        .split('\\')
+        .map(|p| p.trim().parse::<f64>().ok().filter(|v| v.is_finite()))
+        .collect()
 }
 
 fn load_directory(dir: &Path, opts: DicomOptions) -> Result<BTreeMap<String, Vec<DicomFile>>> {
@@ -698,7 +833,7 @@ fn with_context(err: Error, path: &Path) -> Error {
 // Pixel decoding
 // ---------------------------------------------------------------------------
 
-/// One decoded slice, rescaled to physical values.
+/// One decoded frame, rescaled to physical values.
 struct Frame {
     rows: usize,
     cols: usize,
@@ -725,16 +860,36 @@ fn sample_from(bytes: &[u8], big_endian: bool) -> u64 {
     }
 }
 
-/// Reads and decodes one slice. Values are not yet rescaled.
-fn read_frame(f: &DicomFile) -> Result<Frame> {
+/// Number of frames in an object. An absent NumberOfFrames means one frame.
+fn frame_count(f: &DicomFile) -> Result<usize> {
+    let Some(text) = f.text(NUMBER_OF_FRAMES) else {
+        return Ok(1);
+    };
+    if text.is_empty() {
+        return Ok(1);
+    }
+    // Each frame occupies at least one byte of the object, which bounds the
+    // allocations made from this count.
+    match text.parse::<usize>() {
+        Ok(n) if (1..=f.bytes.len()).contains(&n) => Ok(n),
+        _ => invalid("DICOM NumberOfFrames is not a valid frame count"),
+    }
+}
+
+/// Reads and decodes frame `index` of an object. Single-frame objects have
+/// index 0. Values are not yet rescaled.
+fn read_frame(f: &DicomFile, index: usize) -> Result<Frame> {
     let rows = required_u16(f, ROWS, "Rows")?;
     let cols = required_u16(f, COLUMNS, "Columns")?;
     let samples = f.uint16(SAMPLES_PER_PIXEL).unwrap_or(1);
     if samples != 1 {
-        return unsupported(format!("SamplesPerPixel {samples} (colour data)"));
+        return unsupported(format!(
+            "SamplesPerPixel {samples} (colour data): the image type holds one value per voxel"
+        ));
     }
-    if f.integer(NUMBER_OF_FRAMES).unwrap_or(1) > 1 {
-        return unsupported("multi-frame DICOM objects (NumberOfFrames above 1)");
+    let frames = frame_count(f)?;
+    if index >= frames {
+        return invalid("frame index is outside NumberOfFrames");
     }
     let photometric = f.text(PHOTOMETRIC).unwrap_or_else(|| "MONOCHROME2".into());
     if photometric != "MONOCHROME1" && photometric != "MONOCHROME2" {
@@ -752,10 +907,17 @@ fn read_frame(f: &DicomFile) -> Result<Frame> {
     let n = rows * cols;
 
     let samples: Vec<u64> = match f.syntax {
-        TransferSyntax::RleLossless => rle_samples(f, n, bits_alloc)?,
-        TransferSyntax::JpegBaseline => jpeg_samples(f, rows, cols, bits_alloc, Process::Baseline)?,
-        TransferSyntax::JpegLossless => jpeg_samples(f, rows, cols, bits_alloc, Process::Lossless)?,
-        _ => raw_samples(f, n, bits_alloc)?,
+        TransferSyntax::RleLossless => rle_samples(f, n, bits_alloc, index, frames)?,
+        TransferSyntax::JpegBaseline => {
+            jpeg_samples(f, rows, cols, bits_alloc, Process::Baseline, frames)?
+        }
+        TransferSyntax::JpegExtended => {
+            jpeg_samples(f, rows, cols, bits_alloc, Process::Extended, frames)?
+        }
+        TransferSyntax::JpegLossless => {
+            jpeg_samples(f, rows, cols, bits_alloc, Process::Lossless, frames)?
+        }
+        _ => raw_samples(f, n, bits_alloc, index)?,
     };
 
     let slope = f
@@ -784,34 +946,103 @@ fn read_frame(f: &DicomFile) -> Result<Frame> {
     })
 }
 
-fn raw_samples(f: &DicomFile, n: usize, bits: u32) -> Result<Vec<u64>> {
+fn raw_samples(f: &DicomFile, n: usize, bits: u32, index: usize) -> Result<Vec<u64>> {
     let bpp = (bits / 8) as usize;
     let data = f.value(PIXEL_DATA).ok_or_else(|| {
         Error::Invalid("uncompressed PixelData is missing or encapsulated".into())
     })?;
-    let need = n
+    let frame_bytes = n
         .checked_mul(bpp)
         .ok_or_else(|| Error::Invalid("image size overflows".into()))?;
-    if data.len() < need {
-        return invalid(format!("PixelData has {} bytes, need {need}", data.len()));
+    let start = index
+        .checked_mul(frame_bytes)
+        .ok_or_else(|| Error::Invalid("image size overflows".into()))?;
+    let end = start
+        .checked_add(frame_bytes)
+        .ok_or_else(|| Error::Invalid("image size overflows".into()))?;
+    if data.len() < end {
+        return invalid(format!("PixelData has {} bytes, need {end}", data.len()));
     }
-    Ok(data[..need]
+    Ok(data[start..end]
         .chunks_exact(bpp)
         .map(|c| sample_from(c, f.big_endian))
         .collect())
 }
 
-fn rle_samples(f: &DicomFile, n: usize, bits: u32) -> Result<Vec<u64>> {
-    let bpp = (bits / 8) as usize;
-    let frags = f
-        .fragments(PIXEL_DATA)
-        .ok_or_else(|| Error::Invalid("RLE PixelData is not encapsulated".into()))?;
-    // Fragment 0 is the basic offset table. The frame is the rest.
-    let frame: Vec<u8> = match frags.as_slice() {
-        [_, rest @ ..] if !rest.is_empty() => rest.concat(),
-        [only] => only.to_vec(),
-        _ => return invalid("RLE PixelData has no frame"),
+/// The bytes of frame `index` of an encapsulated object with `frames` frames.
+///
+/// Fragment 0 is the basic offset table when it is empty or holds one 32-bit
+/// offset per frame. With one fragment per frame, the frame is that fragment.
+/// Otherwise the table gives the byte offset of each frame's first fragment,
+/// counted from the item tag of the first fragment (PS3.5 A.4). Multi-frame
+/// data that fits neither layout is an error.
+fn encapsulated_frame(f: &DicomFile, index: usize, frames: usize) -> Result<Vec<u8>> {
+    let ranges = f
+        .fragment_ranges(PIXEL_DATA)
+        .ok_or_else(|| Error::Invalid("encapsulated PixelData is missing".into()))?;
+    let Some(&(bot_start, bot_end)) = ranges.first() else {
+        return invalid("encapsulated PixelData has no items");
     };
+    let has_bot = bot_end == bot_start || bot_end - bot_start == 4 * frames;
+    let (bot, items) = if has_bot {
+        (Some((bot_start, bot_end)), &ranges[1..])
+    } else {
+        (None, ranges)
+    };
+    if items.is_empty() {
+        return invalid("encapsulated PixelData has no frame data");
+    }
+    if frames == 1 {
+        return Ok(items
+            .iter()
+            .flat_map(|&(s, t)| f.bytes[s..t].iter().copied())
+            .collect());
+    }
+    if items.len() == frames {
+        let (s, t) = items[index];
+        return Ok(f.bytes[s..t].to_vec());
+    }
+    let table = match bot {
+        Some((s, t)) if t - s == 4 * frames => &f.bytes[s..t],
+        _ => {
+            return invalid(
+                "multi-frame PixelData has neither one fragment per frame nor an offset table",
+            )
+        }
+    };
+    let base = items[0].0.saturating_sub(8);
+    let tag_pos: Vec<usize> = items
+        .iter()
+        .map(|&(s, _)| s.saturating_sub(8).saturating_sub(base))
+        .collect();
+    let mut first_item = Vec::with_capacity(frames);
+    for chunk in table.as_chunks::<4>().0 {
+        let offset = le_u32(chunk) as usize;
+        match tag_pos.iter().position(|&p| p == offset) {
+            Some(j) => first_item.push(j),
+            None => return invalid("the offset table does not match the fragments"),
+        }
+    }
+    if first_item.windows(2).any(|w| w[0] >= w[1]) {
+        return invalid("the offset table is not increasing");
+    }
+    let start = first_item[index];
+    let end = first_item.get(index + 1).copied().unwrap_or(items.len());
+    Ok(items[start..end]
+        .iter()
+        .flat_map(|&(s, t)| f.bytes[s..t].iter().copied())
+        .collect())
+}
+
+fn rle_samples(
+    f: &DicomFile,
+    n: usize,
+    bits: u32,
+    index: usize,
+    frames: usize,
+) -> Result<Vec<u64>> {
+    let bpp = (bits / 8) as usize;
+    let frame = encapsulated_frame(f, index, frames)?;
     if frame.len() < 64 {
         return invalid("RLE frame header is truncated");
     }
@@ -839,9 +1070,9 @@ fn rle_samples(f: &DicomFile, n: usize, bits: u32) -> Result<Vec<u64>> {
         .collect())
 }
 
-/// Decodes the JPEG stream of an encapsulated frame. The fragments after the
-/// basic offset table are concatenated to form the stream. The decoded
-/// samples are checked against Rows, Columns and BitsAllocated. The rescale and
+/// Decodes the JPEG stream of an encapsulated object. The fragments after the
+/// basic offset table are concatenated to form the stream. The decoded samples
+/// are checked against Rows, Columns and BitsAllocated. The rescale and
 /// BitsStored handling in `read_frame` then applies as for other syntaxes.
 fn jpeg_samples(
     f: &DicomFile,
@@ -849,16 +1080,12 @@ fn jpeg_samples(
     cols: usize,
     bits: u32,
     process: Process,
+    frames: usize,
 ) -> Result<Vec<u64>> {
-    let frags = f
-        .fragments(PIXEL_DATA)
-        .ok_or_else(|| Error::Invalid("JPEG PixelData is not encapsulated".into()))?;
-    // Fragment 0 is the basic offset table, as for RLE.
-    let stream: Vec<u8> = match frags.as_slice() {
-        [_, rest @ ..] if !rest.is_empty() => rest.concat(),
-        [only] => only.to_vec(),
-        _ => return invalid("JPEG PixelData has no frame"),
-    };
+    if frames > 1 {
+        return unsupported("multi-frame JPEG (NumberOfFrames above 1)");
+    }
+    let stream = encapsulated_frame(f, 0, 1)?;
     let img = jpeg::decode(&stream, process)?;
     if img.components != 1 {
         return unsupported(format!(
@@ -954,25 +1181,156 @@ fn position(f: &DicomFile) -> Option<[f64; 3]> {
     Some([v[0], v[1], v[2]])
 }
 
-/// Assembles a volume from one or more files that share a series. A single
-/// file becomes a volume with one slice.
+/// Values of `path` in each item of the functional group sequence `group`. The
+/// path names sequences to enter and then the element to collect. Returns `None`
+/// when the sequence is absent.
+fn functional_values<'a>(
+    f: &'a DicomFile,
+    group: u32,
+    path: &[u32],
+) -> Result<Option<Vec<Vec<&'a [u8]>>>> {
+    let Some(e) = f.elements.get(&group) else {
+        return Ok(None);
+    };
+    let mut c = Cursor {
+        b: &f.bytes[..e.end],
+        pos: e.start,
+        be: f.big_endian,
+    };
+    sequence_items(&mut c, f.syntax.explicit(), path, 0).map(Some)
+}
+
+/// The first value of `path` found in the shared functional groups, or else in
+/// the per-frame groups.
+fn functional_first<'a>(f: &'a DicomFile, path: &[u32]) -> Result<Option<&'a [u8]>> {
+    for group in [SHARED_GROUPS, PER_FRAME_GROUPS] {
+        if let Some(items) = functional_values(f, group, path)? {
+            if let Some(v) = items.iter().find_map(|vals| vals.first().copied()) {
+                return Ok(Some(v));
+            }
+        }
+    }
+    Ok(None)
+}
+
+fn functional_orientation(f: &DicomFile) -> Result<Option<[f64; 6]>> {
+    let path = [PLANE_ORIENTATION_SEQ, IMAGE_ORIENTATION];
+    let v = functional_first(f, &path)?.and_then(decimals_of);
+    Ok(v.filter(|v| v.len() == 6)
+        .map(|v| [v[0], v[1], v[2], v[3], v[4], v[5]]))
+}
+
+/// Frame positions from the per-frame functional groups. `None` when the
+/// object has no such positions.
+fn frame_positions(f: &DicomFile) -> Result<Option<Vec<[f64; 3]>>> {
+    let path = [PLANE_POSITION_SEQ, IMAGE_POSITION];
+    let Some(items) = functional_values(f, PER_FRAME_GROUPS, &path)? else {
+        return Ok(None);
+    };
+    if items.iter().all(Vec::is_empty) {
+        return Ok(None);
+    }
+    items
+        .iter()
+        .map(|vals| {
+            vals.first()
+                .copied()
+                .and_then(decimals_of)
+                .filter(|v| v.len() == 3)
+                .map(|v| [v[0], v[1], v[2]])
+                .ok_or_else(|| {
+                    Error::Invalid("a per-frame functional group lacks ImagePositionPatient".into())
+                })
+        })
+        .collect::<Result<Vec<_>>>()
+        .map(Some)
+}
+
+/// Positions of the frames of one multi-frame object, in frame order. The
+/// fallbacks are documented at the top of this module.
+fn multi_frame_positions(
+    f: &DicomFile,
+    frames: usize,
+    normal: [f64; 3],
+    warnings: &mut Vec<String>,
+) -> Result<Vec<[f64; 3]>> {
+    if let Some(p) = frame_positions(f)? {
+        if p.len() != frames {
+            return invalid(format!(
+                "PerFrameFunctionalGroupsSequence has {} positions for {frames} frames",
+                p.len()
+            ));
+        }
+        return Ok(p);
+    }
+    let origin = position(f).ok_or_else(|| {
+        Error::Invalid(
+            "multi-frame object has no frame positions: no PerFrameFunctionalGroupsSequence and no ImagePositionPatient"
+                .into(),
+        )
+    })?;
+    let spacing = f
+        .decimal(SPACING_BETWEEN_SLICES)
+        .filter(|s| *s > 0.0)
+        .ok_or_else(|| {
+            Error::Invalid(
+                "multi-frame object has no frame positions and no SpacingBetweenSlices; geometry cannot be determined"
+                    .into(),
+            )
+        })?;
+    warnings.push(format!(
+        "PerFrameFunctionalGroupsSequence absent: frames placed {spacing} mm apart along the slice normal from ImagePositionPatient"
+    ));
+    Ok((0..frames)
+        .map(|k| {
+            let d = k as f64 * spacing;
+            [
+                origin[0] + d * normal[0],
+                origin[1] + d * normal[1],
+                origin[2] + d * normal[2],
+            ]
+        })
+        .collect())
+}
+
+/// One frame of the volume: the file that holds it and its index in that file.
+#[derive(Debug, Clone, Copy)]
+struct Slot {
+    file: usize,
+    frame: usize,
+}
+
+/// Assembles a volume from one or more files that share a series, or from one
+/// multi-frame object. Each frame becomes one slice. A single-frame file becomes
+/// a volume with one slice.
 #[allow(clippy::too_many_lines)] // One pass over the series: ordering, spacing, decode, geometry.
 fn build_series<T: Pixel>(files: &[DicomFile], opts: DicomOptions) -> Result<DicomSeries<T>> {
     let first = files
         .first()
         .ok_or_else(|| Error::Invalid("no DICOM slices".into()))?;
-    let n = files.len();
-    let lenient = n == 1;
+    let counts = files
+        .iter()
+        .map(frame_count)
+        .collect::<Result<Vec<usize>>>()?;
+    let total: usize = counts.iter().sum();
+    let multi = counts.iter().any(|&c| c > 1);
+    if multi && files.len() > 1 {
+        return unsupported("multi-frame object together with other files in one series");
+    }
+    let lenient = files.len() == 1 && total == 1;
     let mut warnings = Vec::new();
 
     // Orientation: x is the column direction and y the row direction (LPS).
     let iop = match orientation(first) {
         Some(v) => v,
-        None if lenient => {
-            warnings.push("ImageOrientationPatient missing; identity assumed".into());
-            [1.0, 0.0, 0.0, 0.0, 1.0, 0.0]
-        }
-        None => return invalid("slice lacks ImageOrientationPatient"),
+        None => match functional_orientation(first)? {
+            Some(v) => v,
+            None if lenient => {
+                warnings.push("ImageOrientationPatient missing; identity assumed".into());
+                [1.0, 0.0, 0.0, 0.0, 1.0, 0.0]
+            }
+            None => return invalid("slice lacks ImageOrientationPatient"),
+        },
     };
     if !lenient {
         for f in &files[1..] {
@@ -989,18 +1347,35 @@ fn build_series<T: Pixel>(files: &[DicomFile], opts: DicomOptions) -> Result<Dic
         .ok_or_else(|| Error::Invalid("ImageOrientationPatient is degenerate".into()))?;
     let normal = cross(x_dir, y_dir);
 
-    // Positions along the normal decide the slice order.
-    let mut ipp = Vec::with_capacity(n);
-    for f in files {
-        match position(f) {
-            Some(p) => ipp.push(p),
-            None if lenient => {
-                warnings.push("ImagePositionPatient missing; origin set to zero".into());
-                ipp.push([0.0; 3]);
+    // One position per frame. Slot k is the file and frame that position k belongs to.
+    let (slots, ipp): (Vec<Slot>, Vec<[f64; 3]>) = if multi {
+        let ipp = multi_frame_positions(first, total, normal, &mut warnings)?;
+        (
+            (0..total).map(|frame| Slot { file: 0, frame }).collect(),
+            ipp,
+        )
+    } else {
+        let mut ipp = Vec::with_capacity(files.len());
+        for f in files {
+            match position(f) {
+                Some(p) => ipp.push(p),
+                None if lenient => {
+                    warnings.push("ImagePositionPatient missing; origin set to zero".into());
+                    ipp.push([0.0; 3]);
+                }
+                None => return invalid("slice lacks ImagePositionPatient"),
             }
-            None => return invalid("slice lacks ImagePositionPatient"),
         }
-    }
+        (
+            (0..files.len())
+                .map(|file| Slot { file, frame: 0 })
+                .collect(),
+            ipp,
+        )
+    };
+    let n = slots.len();
+
+    // Positions along the normal decide the slice order.
     let proj: Vec<f64> = ipp.iter().map(|&p| dot(p, normal)).collect();
     let mut order: Vec<usize> = (0..n).collect();
     order.sort_by(|&a, &b| proj[a].total_cmp(&proj[b]));
@@ -1051,7 +1426,13 @@ fn build_series<T: Pixel>(files: &[DicomFile], opts: DicomOptions) -> Result<Dic
     }
 
     // In-plane spacing. PixelSpacing is [row spacing, column spacing].
-    let (row_sp, col_sp) = match first.decimals(PIXEL_SPACING).filter(|v| v.len() == 2) {
+    let spacing = match first.decimals(PIXEL_SPACING) {
+        Some(v) => Some(v),
+        None => {
+            functional_first(first, &[PIXEL_MEASURES_SEQ, PIXEL_SPACING])?.and_then(decimals_of)
+        }
+    };
+    let (row_sp, col_sp) = match spacing.filter(|v| v.len() == 2) {
         Some(v) if v[0] > 0.0 && v[1] > 0.0 => (v[0], v[1]),
         Some(_) => return invalid("PixelSpacing must be positive"),
         None => {
@@ -1060,12 +1441,13 @@ fn build_series<T: Pixel>(files: &[DicomFile], opts: DicomOptions) -> Result<Dic
         }
     };
 
-    // Decode in sorted order, one slice at a time.
+    // Decode in sorted order, one frame at a time.
     let mut data: Vec<T> = Vec::new();
     let mut dims: Option<(usize, usize)> = None;
     let mut photometric = String::new();
     for &i in &order {
-        let frame = read_frame(&files[i])?;
+        let slot = slots[i];
+        let frame = read_frame(&files[slot.file], slot.frame)?;
         match dims {
             None => {
                 dims = Some((frame.rows, frame.cols));
@@ -1208,6 +1590,7 @@ mod tests {
 
     /// One synthetic slice.
     #[derive(Clone)]
+    #[allow(clippy::struct_excessive_bools)] // Each flag switches one tag on or off.
     struct Spec {
         rows: usize,
         cols: usize,
@@ -1226,6 +1609,20 @@ mod tests {
         pixels: Vec<u16>,
         /// Encapsulated frame fragments for JPEG syntaxes (no basic offset table).
         jpeg: Option<Vec<Vec<u8>>>,
+        /// NumberOfFrames. Pixels hold all frames in order.
+        frames: usize,
+        /// Samples per pixel. Only 1 is decodable.
+        spp: u16,
+        /// Per-frame plane positions, written as PerFrameFunctionalGroupsSequence.
+        frame_positions: Option<Vec<[f64; 3]>>,
+        /// Whether the top-level ImagePositionPatient is written.
+        top_position: bool,
+        /// Whether the top-level ImageOrientationPatient is written.
+        top_orientation: bool,
+        /// SpacingBetweenSlices, written when set.
+        sbs: Option<f64>,
+        /// Writes each RLE frame as two fragments with a basic offset table.
+        rle_split: bool,
     }
 
     impl Spec {
@@ -1246,6 +1643,13 @@ mod tests {
                 series_uid: CT_UID,
                 pixels,
                 jpeg: None,
+                frames: 1,
+                spp: 1,
+                frame_positions: None,
+                top_position: true,
+                top_orientation: true,
+                sbs: None,
+                rle_split: false,
             }
         }
     }
@@ -1285,6 +1689,7 @@ mod tests {
     }
 
     /// Encodes a slice as a dataset in the given transfer syntax, without Part 10 meta.
+    #[allow(clippy::too_many_lines)] // One element per line, in tag order.
     fn dataset(syntax: TransferSyntax, s: &Spec) -> Vec<u8> {
         let mut w = Writer::new(syntax);
         w.text(SERIES_UID, b"UI", s.series_uid);
@@ -1294,16 +1699,12 @@ mod tests {
         w.text(PATIENT_ID, b"LO", "ID-0001");
         w.text(PATIENT_BIRTH_DATE, b"DA", "19700101");
         w.text(PATIENT_SEX, b"CS", "O");
-        w.text(IMAGE_POSITION, b"DS", &dicom_text(s.ipp));
-        let iop: Vec<f64> = s.iop.to_vec();
-        w.text(
-            IMAGE_ORIENTATION,
-            b"DS",
-            &format!(
-                "{}\\{}\\{}\\{}\\{}\\{}",
-                iop[0], iop[1], iop[2], iop[3], iop[4], iop[5]
-            ),
-        );
+        if s.top_position {
+            w.text(IMAGE_POSITION, b"DS", &dicom_text(s.ipp));
+        }
+        if s.top_orientation {
+            w.text(IMAGE_ORIENTATION, b"DS", &iop_text(s.iop));
+        }
         w.text(
             PIXEL_SPACING,
             b"DS",
@@ -1313,7 +1714,7 @@ mod tests {
         if let Some(t) = s.tilt {
             w.text(GANTRY_TILT, b"DS", &t.to_string());
         }
-        w.us(SAMPLES_PER_PIXEL, 1);
+        w.us(SAMPLES_PER_PIXEL, s.spp);
         w.text(PHOTOMETRIC, b"CS", s.photometric);
         w.us(ROWS, s.rows as u16);
         w.us(COLUMNS, s.cols as u16);
@@ -1327,36 +1728,69 @@ mod tests {
         if let Some(v) = s.intercept {
             w.text(RESCALE_INTERCEPT, b"DS", &v.to_string());
         }
+        if s.frames > 1 {
+            w.text(NUMBER_OF_FRAMES, b"IS", &s.frames.to_string());
+        }
+        if let Some(v) = s.sbs {
+            w.text(SPACING_BETWEEN_SLICES, b"DS", &v.to_string());
+        }
 
+        if let Some(pos) = &s.frame_positions {
+            w.header(PER_FRAME_GROUPS, *b"SQ", UNDEFINED);
+            for p in pos {
+                w.item(ITEM, UNDEFINED);
+                w.header(PLANE_POSITION_SEQ, *b"SQ", UNDEFINED);
+                w.item(ITEM, UNDEFINED);
+                w.text(IMAGE_POSITION, b"DS", &dicom_text(*p));
+                w.item(ITEM_DELIM, 0);
+                w.item(SEQ_DELIM, 0);
+                w.header(PLANE_ORIENTATION_SEQ, *b"SQ", UNDEFINED);
+                w.item(ITEM, UNDEFINED);
+                w.text(IMAGE_ORIENTATION, b"DS", &iop_text(s.iop));
+                w.item(ITEM_DELIM, 0);
+                w.item(SEQ_DELIM, 0);
+                w.item(ITEM_DELIM, 0);
+            }
+            w.item(SEQ_DELIM, 0);
+        }
         if syntax == TransferSyntax::RleLossless {
-            let mut planes: Vec<Vec<u8>> = Vec::new();
-            if s.bits == 8 {
-                planes.push(s.pixels.iter().map(|&v| v as u8).collect());
-            } else {
-                planes.push(s.pixels.iter().map(|&v| (v >> 8) as u8).collect());
-                planes.push(s.pixels.iter().map(|&v| v as u8).collect());
-            }
-            let mut frame = vec![0u8; 64];
-            frame[0..4].copy_from_slice(&(planes.len() as u32).to_le_bytes());
-            let mut body = Vec::new();
-            for (i, plane) in planes.iter().enumerate() {
-                let off = (64 + body.len()) as u32;
-                frame[4 + 4 * i..8 + 4 * i].copy_from_slice(&off.to_le_bytes());
-                let mut enc = packbits_encode(plane);
-                if enc.len() % 2 == 1 {
-                    enc.push(0);
-                }
-                body.extend(enc);
-            }
-            frame.extend(body);
+            let frames: Vec<Vec<u8>> = s
+                .pixels
+                .chunks(s.rows * s.cols)
+                .map(|chunk| rle_frame(s.bits, chunk))
+                .collect();
+            // Each frame is one fragment, or two when `rle_split` is set.
+            let parts: Vec<Vec<&[u8]>> = frames
+                .iter()
+                .map(|f| {
+                    if s.rle_split {
+                        let h = (f.len() / 2) & !1;
+                        vec![&f[..h], &f[h..]]
+                    } else {
+                        vec![&f[..]]
+                    }
+                })
+                .collect();
             w.header(PIXEL_DATA, *b"OB", UNDEFINED);
-            w.item(ITEM, 0);
-            let mut frame_item = frame;
-            if frame_item.len() % 2 == 1 {
-                frame_item.push(0);
+            if s.rle_split {
+                // The offset table holds the position of each frame's first fragment.
+                let mut table = Vec::new();
+                let mut off = 0u32;
+                for part in &parts {
+                    table.extend(off.to_le_bytes());
+                    for p in part {
+                        off += 8 + p.len() as u32;
+                    }
+                }
+                w.item(ITEM, table.len() as u32);
+                w.out.extend(table);
+            } else {
+                w.item(ITEM, 0);
             }
-            w.item(ITEM, frame_item.len() as u32);
-            w.out.extend_from_slice(&frame_item);
+            for part in parts.iter().flatten() {
+                w.item(ITEM, part.len() as u32);
+                w.out.extend_from_slice(part);
+            }
             w.item(SEQ_DELIM, 0);
         } else if let Some(frags) = &s.jpeg {
             w.header(PIXEL_DATA, *b"OB", UNDEFINED);
@@ -1407,6 +1841,41 @@ mod tests {
         out.extend(meta.out);
         out.extend(data);
         out
+    }
+
+    /// Image orientation as a DICOM decimal string.
+    fn iop_text(iop: [f64; 6]) -> String {
+        iop.map(|v| v.to_string()).join("\\")
+    }
+
+    /// One RLE Lossless frame (PS3.5 G): a 64-byte header and one PackBits segment
+    /// per byte of sample, most significant byte first. Padded to an even length.
+    fn rle_frame(bits: u16, px: &[u16]) -> Vec<u8> {
+        let planes: Vec<Vec<u8>> = if bits == 8 {
+            vec![px.iter().map(|&v| v as u8).collect()]
+        } else {
+            vec![
+                px.iter().map(|&v| (v >> 8) as u8).collect(),
+                px.iter().map(|&v| v as u8).collect(),
+            ]
+        };
+        let mut frame = vec![0u8; 64];
+        frame[0..4].copy_from_slice(&(planes.len() as u32).to_le_bytes());
+        let mut body = Vec::new();
+        for (i, plane) in planes.iter().enumerate() {
+            let off = (64 + body.len()) as u32;
+            frame[4 + 4 * i..8 + 4 * i].copy_from_slice(&off.to_le_bytes());
+            let mut enc = packbits_encode(plane);
+            if enc.len() % 2 == 1 {
+                enc.push(0);
+            }
+            body.extend(enc);
+        }
+        frame.extend(body);
+        if frame.len() % 2 == 1 {
+            frame.push(0);
+        }
+        frame
     }
 
     /// Series of slices at the given z positions, with pixel values `100 * k + index`.
@@ -1837,6 +2306,170 @@ mod tests {
             if len < GRAY.len() / 2 {
                 assert!(r.is_err(), "truncation to {len} decoded");
             }
+        }
+    }
+    /// A 2 x 3 multi-frame object of `frames` frames, values `1000 + index`.
+    fn multi_frame(frames: usize, zs: Option<Vec<[f64; 3]>>) -> Spec {
+        let pixels = (0..6 * frames).map(|i| (1000 + i) as u16).collect();
+        let mut s = Spec::new(2, 3, 0.0, pixels);
+        s.frames = frames;
+        s.frame_positions = zs;
+        s
+    }
+
+    #[test]
+    fn multi_frame_uncompressed_is_read_as_slices_in_position_order() {
+        // Frames are stored at z = 2, 0, 1 mm, so file frame 1 is the first slice.
+        let zs = vec![
+            [-50.0, -30.0, 2.0],
+            [-50.0, -30.0, 0.0],
+            [-50.0, -30.0, 1.0],
+        ];
+        let s = multi_frame(3, Some(zs));
+        let implicit = object(TransferSyntax::ImplicitLittle, &s, false);
+        let raw = DicomOptions {
+            raw_transfer_syntax: Some(TransferSyntax::ImplicitLittle),
+            ..DicomOptions::default()
+        };
+        let explicit = object(TransferSyntax::ExplicitLittle, &s, true);
+        for (bytes, opts) in [(implicit, raw), (explicit, DicomOptions::default())] {
+            let got: DicomSeries<f32> = read_dicom_bytes(&bytes, &opts).unwrap();
+            assert_eq!(got.image.shape(), &[3, 2, 3]);
+            for (z, frame) in [1usize, 2, 0].into_iter().enumerate() {
+                for r in 0..2 {
+                    for c in 0..3 {
+                        let want = (1000 + frame * 6 + r * 3 + c) as f32;
+                        assert_eq!(got.image.get(&[c, r, z]).unwrap(), want);
+                    }
+                }
+            }
+            assert_eq!(got.image.geometry().origin(), &[50.0, 30.0, 0.0]);
+            assert_eq!(got.image.geometry().spacing()[2], 1.0);
+        }
+    }
+
+    #[test]
+    fn multi_frame_without_frame_positions_uses_spacing_between_slices() {
+        let mut s = multi_frame(3, None);
+        s.sbs = Some(1.5);
+        let bytes = object(TransferSyntax::ExplicitLittle, &s, true);
+        let got: DicomSeries<f32> = read_dicom_bytes(&bytes, &DicomOptions::default()).unwrap();
+        assert_eq!(got.image.shape(), &[3, 2, 3]);
+        assert_eq!(got.image.geometry().spacing()[2], 1.5);
+        assert_eq!(got.image.geometry().origin(), &[50.0, 30.0, 0.0]);
+        assert!(got
+            .warnings
+            .iter()
+            .any(|w| w.contains("PerFrameFunctionalGroupsSequence absent")));
+        for z in 0..3 {
+            assert_eq!(got.image.get(&[0, 0, z]).unwrap(), (1000 + z * 6) as f32);
+        }
+        // Without any spacing the geometry is not invented.
+        s.sbs = None;
+        let bytes = object(TransferSyntax::ExplicitLittle, &s, true);
+        let err = read_dicom_bytes::<f32>(&bytes, &DicomOptions::default()).unwrap_err();
+        assert!(matches!(err, Error::Invalid(_)), "{err}");
+    }
+
+    #[test]
+    fn multi_frame_without_any_position_is_an_error() {
+        let mut s = multi_frame(2, None);
+        s.top_position = false;
+        s.sbs = Some(1.0);
+        let bytes = object(TransferSyntax::ExplicitLittle, &s, true);
+        let err = read_dicom_bytes::<f32>(&bytes, &DicomOptions::default()).unwrap_err();
+        assert!(matches!(err, Error::Invalid(_)), "{err}");
+    }
+
+    #[test]
+    fn multi_frame_uneven_positions_are_an_error() {
+        let zs = vec![
+            [-50.0, -30.0, 0.0],
+            [-50.0, -30.0, 1.0],
+            [-50.0, -30.0, 3.0],
+        ];
+        let bytes = object(
+            TransferSyntax::ExplicitLittle,
+            &multi_frame(3, Some(zs)),
+            true,
+        );
+        let err = read_dicom_bytes::<f32>(&bytes, &DicomOptions::default()).unwrap_err();
+        assert!(matches!(err, Error::NonUniformSpacing { .. }), "{err}");
+    }
+
+    #[test]
+    fn enhanced_positions_and_orientation_come_from_functional_groups() {
+        let zs = vec![[-50.0, -30.0, 4.0], [-50.0, -30.0, 2.0]];
+        let mut s = multi_frame(2, Some(zs));
+        s.top_position = false;
+        s.top_orientation = false;
+        let bytes = object(TransferSyntax::ExplicitLittle, &s, true);
+        let got: DicomSeries<f32> = read_dicom_bytes(&bytes, &DicomOptions::default()).unwrap();
+        assert_eq!(got.image.shape(), &[3, 2, 2]);
+        assert_eq!(got.image.geometry().origin(), &[50.0, 30.0, 2.0]);
+        assert_eq!(got.image.geometry().spacing()[2], 2.0);
+        // File frame 1 is at z = 2 mm, so it is the first slice.
+        assert_eq!(got.image.get(&[0, 0, 0]).unwrap(), 1006.0);
+    }
+
+    #[test]
+    fn multi_frame_rle_reads_one_fragment_per_frame_and_with_an_offset_table() {
+        for split in [false, true] {
+            let mut s = Spec::new(4, 6, 0.0, (0..72).map(|i| (i / 5) as u16).collect());
+            s.bits = 8;
+            s.stored = 8;
+            s.frames = 3;
+            s.sbs = Some(1.0);
+            s.rle_split = split;
+            let bytes = object(TransferSyntax::RleLossless, &s, true);
+            let got: DicomSeries<u8> = read_dicom_bytes(&bytes, &DicomOptions::default()).unwrap();
+            assert_eq!(got.image.shape(), &[6, 4, 3]);
+            let want: Vec<u8> = s.pixels.iter().map(|&v| v as u8).collect();
+            assert_eq!(got.image.data(), &want[..], "split {split}");
+        }
+    }
+
+    #[test]
+    fn multi_frame_jpeg_is_unsupported() {
+        const GRAY: &[u8] = include_bytes!("../tests/data/gray16.jpg");
+        let mut s = Spec::new(16, 16, 0.0, vec![0; 256 * 2]);
+        s.frames = 2;
+        s.bits = 8;
+        s.stored = 8;
+        s.sbs = Some(1.0);
+        s.jpeg = Some(vec![GRAY.to_vec()]);
+        let bytes = object(TransferSyntax::JpegBaseline, &s, true);
+        let err = read_dicom_bytes::<f32>(&bytes, &DicomOptions::default()).unwrap_err();
+        assert!(matches!(err, Error::Unsupported(_)), "{err}");
+    }
+
+    #[test]
+    fn colour_objects_are_unsupported_not_flattened() {
+        for photometric in ["RGB", "YBR_FULL", "YBR_FULL_422"] {
+            let mut s = Spec::new(2, 2, 0.0, vec![1, 2, 3, 4]);
+            s.photometric = photometric;
+            s.spp = 3;
+            let bytes = object(TransferSyntax::ExplicitLittle, &s, true);
+            let err = read_dicom_bytes::<u16>(&bytes, &DicomOptions::default()).unwrap_err();
+            assert!(matches!(err, Error::Unsupported(_)), "{photometric}: {err}");
+        }
+    }
+
+    #[test]
+    fn jpeg_extended_twelve_bit_frame_decodes_through_dicom() {
+        let blocks = [4095u16, 1, 3000, 2048];
+        let stream = jpeg::tests::encode_constant_blocks(&blocks, 16, 16, 12, 0xC1);
+        let mut s = Spec::new(16, 16, 0.0, vec![0; 256]);
+        s.bits = 16;
+        s.stored = 12;
+        s.jpeg = Some(vec![stream]);
+        let bytes = object(TransferSyntax::JpegExtended, &s, true);
+        let got: DicomSeries<u16> = read_dicom_bytes(&bytes, &DicomOptions::default()).unwrap();
+        assert_eq!(got.image.shape(), &[16, 16, 1]);
+        assert_eq!(got.metadata.transfer_syntax, "1.2.840.10008.1.2.4.51");
+        for (i, &v) in got.image.data().iter().enumerate() {
+            let block = (i / 16 / 8) * 2 + (i % 16) / 8;
+            assert_eq!(v, blocks[block], "sample {i}");
         }
     }
 }

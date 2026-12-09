@@ -15,7 +15,7 @@ and no GDCM, ITK, or DCMTK dependency.
 | NIfTI-2 | `.nii`, `.nii.gz` | yes | yes (`write_nifti2`) |
 | NRRD | `.nrrd` (attached), `.nhdr` with a detached `.raw` | yes | yes |
 | Analyze 7.5 | `.hdr` with a matching `.img` | yes | yes |
-| DICOM | `.dcm` or any Part 10 file, series directories | yes (JPEG Baseline and Lossless decoded in-house) | no |
+| DICOM | `.dcm` or any Part 10 file, series directories | yes (JPEG Baseline, Extended and Lossless decoded in-house) | no |
 
 Gzip compression is detected from the file's magic bytes, so `.nii.gz` works
 regardless of how it was named. The file format itself is chosen from the file
@@ -68,12 +68,16 @@ Supporting types:
 ## Limitations
 
 - **DICOM codecs.** Uncompressed transfer syntaxes, RLE Lossless, JPEG
-  Baseline (8 bit) and JPEG Lossless (SOF3, up to 16 bit) are decoded, one
-  sample per pixel. The JPEG decoders are pure Rust. Baseline chroma is
-  upsampled by nearest neighbour, which is less smooth than libjpeg's default.
-  JPEG-LS and JPEG 2000 return an error. Progressive and 12-bit JPEG are not
-  decoded. Multi-frame and colour objects are not supported. `MONOCHROME1`
-  values are returned as stored.
+  Baseline (8 bit), JPEG Extended (8 or 12 bit, sequential Huffman) and JPEG
+  Lossless (SOF3, up to 16 bit) are decoded, one sample per pixel. The JPEG
+  decoders are pure Rust. The 12-bit path is tested only against a test-only
+  encoder and constant-block streams, not against an external 12-bit encoder.
+  Baseline chroma is upsampled by nearest neighbour, which is less smooth than
+  libjpeg's default. JPEG-LS, JPEG 2000 and progressive JPEG return an error.
+  Multi-frame objects are read for uncompressed and RLE Lossless data, with
+  frames as slices. Multi-frame JPEG is not supported. Colour objects
+  (`SamplesPerPixel` above 1) return an error rather than dropping channels.
+  `MONOCHROME1` values are returned as stored.
 - **Analyze orientation is not applied.** The orientation byte is ignored.
 - **`read_image` loads whole files.** Use `SlabReader` for bounded-memory
   slab reads, or the `mmap` feature for zero-copy access. Both need

@@ -19,7 +19,7 @@
 //!
 //! Known gaps: Analyze orientation is not applied, and [`read_image`] loads
 //! whole files. For bounded memory use [`SlabReader`] and [`NiftiWriter`].
-//! DICOM JPEG and JPEG 2000 transfer syntaxes are not decoded.
+//! DICOM JPEG-LS, JPEG 2000 and progressive JPEG transfer syntaxes are not decoded.
 
 #![cfg_attr(not(feature = "mmap"), forbid(unsafe_code))]
 #![cfg_attr(feature = "mmap", deny(unsafe_code))]

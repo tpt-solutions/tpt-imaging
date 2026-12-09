@@ -1,5 +1,6 @@
-//! Sequential Huffman decoding (T.81 process 1): block decoding, dequantisation,
-//! the inverse DCT, and assembly of the output with chroma upsampling.
+//! Sequential Huffman decoding (T.81 processes 1 and 2): block decoding,
+//! dequantisation, the inverse DCT, and assembly of the output with chroma
+//! upsampling. The sample precision (8 or 12 bits) comes from the frame header.
 //!
 //! The IDCT is a separable floating-point transform that evaluates the T.81
 //! Annex A.3.3 definition directly in `f32`. It is not bit-identical to the
@@ -49,6 +50,7 @@ pub(super) fn decode_scan(
             pred: 0,
         });
     }
+    let precision = u32::from(frame.precision);
     let mut bits = BitReader::new(data, pos);
 
     // Restart markers fall between coded units. Before unit n (n > 0) that is
@@ -70,7 +72,7 @@ pub(super) fn decode_scan(
         for n in 0..bw * bh {
             restart_at(&mut bits, std::slice::from_mut(job), n)?;
             let plane = &mut planes[job.index];
-            place(&mut bits, job, plane, n % bw, n / bw)?;
+            place(&mut bits, job, plane, (n % bw, n / bw), precision)?;
         }
     } else {
         // Interleaved scan: each minimum coded unit holds h x v blocks per component.
@@ -83,7 +85,8 @@ pub(super) fn decode_scan(
                 let plane = &mut planes[job.index];
                 for v in 0..comp.v {
                     for h in 0..comp.h {
-                        place(&mut bits, job, plane, ux * comp.h + h, uy * comp.v + v)?;
+                        let at = (ux * comp.h + h, uy * comp.v + v);
+                        place(&mut bits, job, plane, at, precision)?;
                     }
                 }
             }
@@ -97,11 +100,11 @@ fn place(
     bits: &mut BitReader<'_>,
     job: &mut Job<'_>,
     plane: &mut Plane,
-    bx: usize,
-    by: usize,
+    (bx, by): (usize, usize),
+    precision: u32,
 ) -> Result<()> {
-    let coef = decode_block(bits, job)?;
-    let px = idct(&coef);
+    let coef = decode_block(bits, job, precision)?;
+    let px = idct(&coef, precision);
     for (row, src) in px.as_chunks::<8>().0.iter().enumerate() {
         let start = (by * 8 + row) * plane.stride + bx * 8;
         let dst = plane
@@ -115,10 +118,11 @@ fn place(
 
 /// Entropy-decodes one block and dequantises it. Returns coefficients in
 /// natural order (T.81 F.1.1.2, A.2.2).
-fn decode_block(bits: &mut BitReader<'_>, job: &mut Job<'_>) -> Result<[f32; 64]> {
+fn decode_block(bits: &mut BitReader<'_>, job: &mut Job<'_>, precision: u32) -> Result<[f32; 64]> {
     let mut coef = [0i32; 64];
     let t = bits.decode(job.dc)?;
-    if t > 11 {
+    // T.81 F.1.2.1.1: the DC difference has at most precision + 3 bits.
+    if u32::from(t) > precision + 3 {
         return invalid("JPEG DC difference is out of range");
     }
     job.pred = job.pred.wrapping_add(bits.receive_extend(u32::from(t))?);
@@ -166,8 +170,11 @@ fn basis() -> &'static [[f32; 8]; 8] {
     })
 }
 
-/// Two-dimensional inverse DCT of one block, level shifted and clamped to 8 bits.
-fn idct(coef: &[f32; 64]) -> [u8; 64] {
+/// Two-dimensional inverse DCT of one block, level shifted by `2^(P-1)` and
+/// clamped to `0..2^P - 1`, where `P` is `precision`.
+fn idct(coef: &[f32; 64], precision: u32) -> [u16; 64] {
+    let shift = (1u32 << (precision - 1)) as f32;
+    let max = ((1u32 << precision) - 1) as f32;
     let t = basis();
     let mut tmp = [0f32; 64];
     for v in 0..8 {
@@ -179,14 +186,14 @@ fn idct(coef: &[f32; 64]) -> [u8; 64] {
             tmp[v * 8 + x] = s;
         }
     }
-    let mut out = [0u8; 64];
+    let mut out = [0u16; 64];
     for y in 0..8 {
         for x in 0..8 {
             let mut s = 0f32;
             for v in 0..8 {
                 s += t[y][v] * tmp[v * 8 + x];
             }
-            out[y * 8 + x] = (s + 128.0).round().clamp(0.0, 255.0) as u8;
+            out[y * 8 + x] = (s + shift).round().clamp(0.0, max) as u16;
         }
     }
     out
@@ -194,6 +201,7 @@ fn idct(coef: &[f32; 64]) -> [u8; 64] {
 
 /// Builds the output image from the planes. Chroma is upsampled by nearest
 /// neighbour. With `ycc` set, three-component output is converted to RGB.
+/// Callers set `ycc` only for 8-bit frames.
 pub(super) fn assemble(frame: &Frame, planes: &[Plane], ycc: bool) -> Decoded {
     let nc = frame.comps.len();
     let (w, h) = (frame.width, frame.height);
@@ -203,7 +211,7 @@ pub(super) fn assemble(frame: &Frame, planes: &[Plane], ycc: bool) -> Decoded {
             for (c, plane) in frame.comps.iter().zip(planes) {
                 let sx = x * c.h / frame.hmax;
                 let sy = y * c.v / frame.vmax;
-                samples.push(u16::from(plane.data[sy * plane.stride + sx]));
+                samples.push(plane.data[sy * plane.stride + sx]);
             }
         }
     }
@@ -216,7 +224,7 @@ pub(super) fn assemble(frame: &Frame, planes: &[Plane], ycc: bool) -> Decoded {
         width: w,
         height: h,
         components: nc,
-        precision: 8,
+        precision: frame.precision,
         samples,
     }
 }
