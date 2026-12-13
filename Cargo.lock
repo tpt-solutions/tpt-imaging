@@ -846,6 +846,7 @@ dependencies = [
  "libm",
  "rayon",
  "tpt-imaging-core",
+ "tpt-imaging-process",
 ]
 
 [[package]]

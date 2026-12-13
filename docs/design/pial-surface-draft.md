@@ -1,7 +1,7 @@
 # Pial surface generation: draft design
 
-- **Status:** Draft for review. Not an ADR. Nothing here is decided until the
-  open questions in section 6 are answered.
+- **Status:** Draft. The recommended choices in section 6 were adopted on the
+  maintainer's instruction to follow recommendations. Not an ADR.
 - **Scope:** Target A (`docs/phase5-scope.md`). Produces a pial surface from a
   white surface and a tissue segmentation. Parcellation, inflation and
   sphere registration are out of scope.
@@ -106,7 +106,18 @@ on validation), since its outputs can't be redistributed.
 5. **Smoothing width and iso level.** Fixed defaults, chosen on the phantom, or
    chosen per dataset?
 
-## 7. Proposed first steps (after approval)
+## 6a. Decisions adopted
+
+1. Approach A, volume-based boundaries.
+2. Partial volume: accept the bias, report it, validate against FreeSurfer locally.
+3. Masks with thick handles are reported as failures for now.
+4. Tolerances are set before each run. Step 1 uses mean thickness within 0.25 voxels of the analytic value, and every vertex within 0.5.
+5. Smoothing (1 voxel Gaussian) and iso level (0.5) are fixed defaults, chosen on the phantom.
+
+## 7. Steps
+
+Step 1 is done: `tpt-imaging-mesh/tests/pial_nested_spheres.rs` (nested spheres, radii 10 and 13). Mean thickness 3.023 voxels, max deviation 0.244, both surfaces genus 0 and free of self-intersections. This checks the mechanics on a sphere only.
+
 
 1. Phantom test for the nested-sphere case with the analytic thickness.
 2. Smoothed-mask marching cubes for WM and WM+GM, with the structural checks.

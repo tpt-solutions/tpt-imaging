@@ -24,6 +24,7 @@ rayon = { workspace = true, optional = true }
 [dev-dependencies]
 criterion = { version = "0.5", default-features = false }
 tpt-imaging-core.workspace = true
+tpt-imaging-process = { path = "../tpt-imaging-process", version = "0.1.0" }
 
 [lints]
 workspace = true

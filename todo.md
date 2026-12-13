@@ -308,6 +308,9 @@ Scope and decisions: see `docs/phase5-scope.md`, ADR-005 (in-house numerics) and
     handles, all under a voxel budget. Thick handles are reported, not removed.
     The ambiguous-case rule is not done.
 - [ ] Pial surface generation (surface deformation / expansion)
+  - [x] Design draft with adopted decisions (`docs/design/pial-surface-draft.md`): volume-based boundaries first.
+  - [x] Step 1: nested-sphere test (radii 10 and 13): mean thickness 3.023 voxels, max deviation 0.244, both surfaces genus 0 (`tpt-imaging-mesh/tests/pial_nested_spheres.rs`). Mechanics only; no folded cortex yet.
+  - [ ] Steps 2 and 3: smoothed-mask extraction with structural checks, then thickness against phantom labels.
 - [x] Cortical thickness (white-to-pial distance): unsigned nearest-point
   distance, with an optional symmetric mode. Measured on concentric
   spheres (max deviation 0.0045 against 0.05). Streamline (Fischl-Dale)
