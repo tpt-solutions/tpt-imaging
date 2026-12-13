@@ -116,6 +116,8 @@ on validation), since its outputs can't be redistributed.
 
 ## 7. Steps
 
+Steps 2 and 3 are done on the tissue phantom (`tpt-imaging-mesh/tests/pial_phantom.rs`). Default phantom: Dice 1.000 for white matter and for white plus grey matter; mean thickness 2.884 voxels, the same as truth. Noisy, biased phantom (noise 60, bias 0.3): Dice 0.999 and 0.999; thickness 2.887 against 2.884. Both surfaces are genus 0. This is an easy test: the phantom has no partial volume, and its cortex is about 3 voxels wide, so the partial-volume bias is not exercised. Real-data validation is still open.
+
 Step 1 is done: `tpt-imaging-mesh/tests/pial_nested_spheres.rs` (nested spheres, radii 10 and 13). Mean thickness 3.023 voxels, max deviation 0.244, both surfaces genus 0 and free of self-intersections. This checks the mechanics on a sphere only.
 
 
