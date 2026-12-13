@@ -464,6 +464,24 @@ def gyrification_index(vertices: NDArray[Any], faces: NDArray[Any]) -> float:
     """
     ...
 
+def mask_euler_characteristics(array: NDArray[Any]) -> list[int]:
+    """Euler characteristic of each 26-connected foreground component of a 3-D mask.
+
+    Foreground is any voxel above 0.5. A value of 1 means genus 0, smaller values
+    mean handles, and larger values mean cavities.
+    """
+    ...
+
+def correct_mask_topology(array: NDArray[Any], max_changed: int) -> dict[str, Any]:
+    """Fill background cavities and cut one-voxel handles so every component is genus 0.
+
+    ``max_changed`` caps the total voxels changed. Raises ``TptImagingError`` if
+    the budget is exceeded, or if a component keeps a handle that no single-voxel
+    cut removes. Returns a dict with ``mask`` (uint8, same shape), ``voxels_filled``,
+    ``voxels_removed`` and ``euler``. Geometry is not carried over.
+    """
+    ...
+
 def read_obj(path: Pathish) -> tuple[Vertices, Faces]:
     """Read a Wavefront ``.obj`` file as ``(vertices, faces)``."""
     ...

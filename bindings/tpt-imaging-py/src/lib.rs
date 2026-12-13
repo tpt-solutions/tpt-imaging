@@ -26,6 +26,7 @@ mod image_io;
 mod mesh_fns;
 mod morphology;
 mod registration;
+mod topology_fns;
 
 pub use errors::{TptImagingError, TptImagingIoError};
 
@@ -49,5 +50,6 @@ fn native_module(m: &Bound<'_, PyModule>) -> PyResult<()> {
     registration::register(m)?;
     morphology::register(m)?;
     mesh_fns::register(m)?;
+    topology_fns::register(m)?;
     Ok(())
 }

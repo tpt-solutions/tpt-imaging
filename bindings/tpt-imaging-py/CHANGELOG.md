@@ -23,6 +23,10 @@ All notable changes to `tpt-imaging-py` are documented here. The format follows
   and `invalid`. This is the unsigned nearest-surface distance, not streamline
   thickness.
 - `sulcal_depth(vertices, faces)` and `gyrification_index(vertices, faces)`.
+- `mask_euler_characteristics(array)` and `correct_mask_topology(array,
+  max_changed)` for 3-D masks: Euler characteristic per 26-connected component,
+  cavity filling, and greedy one-voxel handle removal under a voxel budget.
+  Thick handles raise `TptImagingError`. Geometry is not carried over.
   Both are convex-hull proxies, not FreeSurfer's measures.
 - Morphology: `erode`, `dilate`, `open` and `close`, each with a `radius` and a
   `ball` option. They keep the input dtype.
