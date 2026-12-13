@@ -100,7 +100,9 @@ All notable changes to this project are documented here. The format follows
   general. The held-out test is ignored. A global Horn-Schunck-style solve did
   not help, and an identifiability check shows that the held-out pair admits
   several fields that fit about equally well, so the bound cannot be assessed on
-  it yet.
+  it yet. A textured fixture with identifiable correspondence gives 0.42 voxels
+  at defaults, and more iterations or levels do not help. The 3-D Demons
+  approximation does not meet the 0.2-voxel bound; the test is ignored.
   Composition in place of the additive update was tested and did not help,
   so the additive approximation is not the cause.
 - IO: in-house JPEG Baseline (8-bit sequential, grayscale and YCbCr) and JPEG

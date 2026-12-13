@@ -977,6 +977,79 @@ mod tests {
         assert!(mae < 0.2, "mean support error {mae} voxels");
     }
 
+    /// Textured 3-D fixture, specified before it was run: eight Gaussian blobs
+    /// with distinct centres, widths and amplitudes, so the correspondence is
+    /// identifiable from the intensities. The deformation is the held-out
+    /// sinusoid (1.5 voxels). Bound: 0.2 voxels, kept.
+    const TEX_BLOBS: [([f64; 3], f64, f64); 8] = [
+        ([8.0, 10.0, 12.0], 60.0, 2.5),
+        ([22.0, 8.0, 9.0], 90.0, 3.0),
+        ([12.0, 22.0, 20.0], 75.0, 2.5),
+        ([24.0, 24.0, 10.0], 50.0, 3.5),
+        ([9.0, 18.0, 25.0], 95.0, 2.8),
+        ([20.0, 14.0, 26.0], 40.0, 3.2),
+        ([15.0, 6.0, 22.0], 85.0, 2.6),
+        ([26.0, 20.0, 20.0], 70.0, 3.0),
+    ];
+
+    fn textured_object(p: &[f64]) -> f64 {
+        TEX_BLOBS
+            .iter()
+            .map(|(c, a, s)| {
+                let d2: f64 = (0..3).map(|k| (p[k] - c[k]).powi(2)).sum();
+                a * libm::exp(-d2 / (2.0 * s * s))
+            })
+            .sum()
+    }
+
+    fn make_pair_textured() -> Pair3 {
+        let shape = [N3, N3, N3];
+        let fixed_values: Vec<f64> = Coords::new(&shape)
+            .map(|i| textured_object(&as_f64(&i)))
+            .collect();
+        let moving_values: Vec<f64> = Coords::new(&shape)
+            .map(|i| {
+                let y = as_f64(&i);
+                let d = heldout_delta(&y);
+                textured_object(&[y[0] - d[0], y[1] - d[1], y[2] - d[2]])
+            })
+            .collect();
+        let truth: Vec<Vec<f64>> = Coords::new(&shape)
+            .map(|i| {
+                let x = as_f64(&i);
+                let mut s = [0.0f64; 3];
+                for _ in 0..200 {
+                    s = heldout_delta(&[x[0] + s[0], x[1] + s[1], x[2] + s[2]]);
+                }
+                s.to_vec()
+            })
+            .collect();
+        let support = fixed_values.iter().map(|&v| v > 10.0).collect();
+        Pair3 {
+            fixed: Image::from_vec(&shape, fixed_values).unwrap(),
+            moving: Image::from_vec(&shape, moving_values).unwrap(),
+            truth,
+            support,
+        }
+    }
+
+    /// Measured once at the defaults: mean support error 0.4160 voxels (max 1.449),
+    /// MSE 31.12 -> 0.46. 150 iterations and three levels give 0.418 and 0.417, so
+    /// the limit is not convergence. The bound of 0.2 voxels is kept.
+    #[test]
+    #[ignore = "textured 3-D fixture: mean error 0.416 vox vs bound 0.2 (open, see todo.md)"]
+    fn recovers_a_textured_3d_deformation() {
+        let pair = make_pair_textured();
+        let r = diffeomorphic_demons(&pair.fixed, &pair.moving, &DemonsOptions::default()).unwrap();
+        let (mae, worst) = support_error3(&r.displacement, &pair);
+        eprintln!(
+            "textured 3-D recovery: mean error {mae:.4} voxels, max {worst:.4}, \
+             mse {:.4} -> {:.4}, jacobian min {:.4}",
+            r.initial_mse, r.mse, r.jacobian_range.0
+        );
+        assert!(mae < 0.2, "mean support error {mae} voxels");
+    }
+
     #[test]
     fn known_3d_deformation_has_positive_jacobian() {
         let pair = make_pair3();
