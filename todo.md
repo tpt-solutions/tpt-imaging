@@ -292,7 +292,7 @@ Scope and decisions: see `docs/phase5-scope.md`, ADR-005 (in-house numerics) and
 - [ ] LDDMM using `tpt-math` PDE solvers and `tpt-simd`
 - [ ] Atlas registration to MNI152 (atlas supplied per license audit)
 - [x] Deformation field I/O and composition (NIfTI DISPVECT read and write; not yet checked against ITK, ANTs or nibabel)
-- [ ] Validation on synthetic deformations (2-D recovery done; 3-D recovery open: 0.34 vox (radial) and 0.44 vox (asymmetric) mean error vs 0.2 bound, both ignored in demons.rs; a tangential diagnosis and a parameter sweep found no setting that meets the bound without overfitting)
+- [ ] Validation on synthetic deformations (2-D recovery done; 3-D recovery open: both 3-D tests are ignored at the 0.2 bound, which is kept). Sweep on the two fixtures: defaults give 0.34 (radial) and 0.44 (asymmetric). Three levels with sigma_fluid 2.5 gives 0.15 on radial, but the asymmetric fixture stays at 0.34 or more under every setting tried (more iterations, other sigmas, more squarings). The asymmetric floor looks structural, so defaults are unchanged: tuning them on these two fixtures would overfit. Next: a held-out fixture before any default changes.
 
 ### Brain extraction and segmentation
 - [x] Atlas-based skull stripping (registration + morphology) (atlas resampling with a caller-supplied transform is done; the registration itself is the caller's step; no atlas bundled)

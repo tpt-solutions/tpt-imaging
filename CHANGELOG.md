@@ -91,7 +91,10 @@ All notable changes to this project are documented here. The format follows
   `TopologyError::Handles`; multi-voxel cuts are not implemented.
   `mask_euler_characteristics` exposes the check on its own.
 - Known open: 3-D Demons recovery misses its accuracy bound on two
-  fixtures (0.34 and 0.44 voxels against 0.2); both tests are ignored.
+  fixtures at the default options (0.34 and 0.44 voxels against 0.2); both tests
+  are ignored. A sweep on those fixtures found three levels with sigma_fluid 2.5
+  passes the radial fixture (0.15) but no setting passes the asymmetric one.
+  Defaults are unchanged.
   Composition in place of the additive update was tested and did not help,
   so the additive approximation is not the cause.
 - IO: in-house JPEG Baseline (8-bit sequential, grayscale and YCbCr) and JPEG
