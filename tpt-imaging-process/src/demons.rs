@@ -905,6 +905,78 @@ mod tests {
         );
     }
 
+    /// Held-out 3-D fixture. Written and fixed before any setting was run on it.
+    /// The object is a Gaussian rotated 0.5 rad about z, with anisotropic
+    /// sigmas. The deformation is a smooth sinusoid of 1.5 voxels amplitude,
+    /// not a Gaussian bump. Neither is used by the other 3-D fixtures.
+    fn heldout_object(p: &[f64]) -> f64 {
+        let (c, s) = (libm::cos(0.5), libm::sin(0.5));
+        let (dx, dy) = (p[0] - 16.0, p[1] - 14.0);
+        let q = [c * dx - s * dy, s * dx + c * dy, p[2] - 18.0];
+        let sig = [3.0, 7.0, 4.0];
+        let g: f64 = (0..3).map(|k| (q[k] / sig[k]).powi(2)).sum();
+        100.0 * libm::exp(-g / 2.0)
+    }
+
+    fn heldout_delta(p: &[f64]) -> [f64; 3] {
+        let w = 2.0 * std::f64::consts::PI / 32.0;
+        [
+            1.5 * libm::sin(w * p[1]),
+            1.5 * libm::cos(w * p[2]),
+            1.5 * libm::sin(w * p[0]),
+        ]
+    }
+
+    fn make_pair_heldout() -> Pair3 {
+        let shape = [N3, N3, N3];
+        let fixed_values: Vec<f64> = Coords::new(&shape)
+            .map(|i| heldout_object(&as_f64(&i)))
+            .collect();
+        let moving_values: Vec<f64> = Coords::new(&shape)
+            .map(|i| {
+                let y = as_f64(&i);
+                let d = heldout_delta(&y);
+                heldout_object(&[y[0] - d[0], y[1] - d[1], y[2] - d[2]])
+            })
+            .collect();
+        let truth: Vec<Vec<f64>> = Coords::new(&shape)
+            .map(|i| {
+                let x = as_f64(&i);
+                let mut s = [0.0f64; 3];
+                for _ in 0..200 {
+                    let d = heldout_delta(&[x[0] + s[0], x[1] + s[1], x[2] + s[2]]);
+                    s = d;
+                }
+                s.to_vec()
+            })
+            .collect();
+        let support = fixed_values.iter().map(|&v| v > 10.0).collect();
+        Pair3 {
+            fixed: Image::from_vec(&shape, fixed_values).unwrap(),
+            moving: Image::from_vec(&shape, moving_values).unwrap(),
+            truth,
+            support,
+        }
+    }
+
+    /// Held-out fixture, measured once at the default options: mean support
+    /// error 0.7118 voxels (max 1.752), MSE 16.23 -> 0.044. Three levels, 100 or
+    /// 150 iterations, and sigma_fluid 2.5 did not help (0.73 to 0.74). The bound
+    /// of 0.2 voxels is kept. Ignored until the 3-D recovery is understood.
+    #[test]
+    #[ignore = "held-out 3-D fixture: mean error 0.712 vox vs bound 0.2 (open, see todo.md)"]
+    fn recovers_a_held_out_3d_deformation() {
+        let pair = make_pair_heldout();
+        let r = diffeomorphic_demons(&pair.fixed, &pair.moving, &DemonsOptions::default()).unwrap();
+        let (mae, worst) = support_error3(&r.displacement, &pair);
+        eprintln!(
+            "held-out 3-D recovery: mean error {mae:.4} voxels, max {worst:.4}, \
+             mse {:.4} -> {:.4}, jacobian min {:.4}",
+            r.initial_mse, r.mse, r.jacobian_range.0
+        );
+        assert!(mae < 0.2, "mean support error {mae} voxels");
+    }
+
     #[test]
     fn known_3d_deformation_has_positive_jacobian() {
         let pair = make_pair3();
