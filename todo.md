@@ -311,7 +311,7 @@ Scope and decisions: see `docs/phase5-scope.md`, ADR-005 (in-house numerics) and
   - [x] Design draft with adopted decisions (`docs/design/pial-surface-draft.md`): volume-based boundaries first.
   - [x] Step 1: nested-sphere test (radii 10 and 13): mean thickness 3.023 voxels, max deviation 0.244, both surfaces genus 0 (`tpt-imaging-mesh/tests/pial_nested_spheres.rs`). Mechanics only; no folded cortex yet.
   - [x] Steps 2 and 3 on the tissue phantom (`tpt-imaging-mesh/tests/pial_phantom.rs`): classify, extract, compare with truth. Default phantom: Dice 1.000 (WM and WM+GM), thickness 2.884 against truth 2.884. Noisy and biased phantom (noise 60, bias 0.3): Dice 0.999, thickness 2.887 against 2.884. Both surfaces genus 0. Caveat: the phantom has no partial volume and wide cortex, so this is an easy test.
-  - [x] Partial-volume phantom (`tpt-imaging-mesh/tests/pial_partial_volume.rs`, 3x block-averaged): Dice WM 0.968, WM+GM 0.986; both genus 0; thickness bias +0.44 voxels against a 0.5 tolerance (overestimate, about 15%). Single synthetic case. Open: decide whether a partial-volume model is needed before real-data validation.
+  - [x] Partial-volume phantom (`tpt-imaging-mesh/tests/pial_partial_volume.rs`, 3x block-averaged): Dice WM 0.968, WM+GM 0.986; both genus 0; thickness bias +0.44 voxels against a 0.5 tolerance (overestimate, about 15%). Single synthetic case. Decision: accept and report the bias; partial-volume model deferred until real-data (FreeSurfer, user-run) validation shows it matters.
 - [x] Cortical thickness (white-to-pial distance): unsigned nearest-point
   distance, with an optional symmetric mode. Measured on concentric
   spheres (max deviation 0.0045 against 0.05). Streamline (Fischl-Dale)
