@@ -97,7 +97,10 @@ All notable changes to this project are documented here. The format follows
   Defaults are unchanged. A held-out 3-D fixture (rotated anisotropic Gaussian,
   sinusoidal deformation) gives 0.71 voxels at defaults and does not improve with
   the candidate settings, so the 3-D recovery is not shown to meet the bound in
-  general. The held-out test is ignored.
+  general. The held-out test is ignored. A global Horn-Schunck-style solve did
+  not help, and an identifiability check shows that the held-out pair admits
+  several fields that fit about equally well, so the bound cannot be assessed on
+  it yet.
   Composition in place of the additive update was tested and did not help,
   so the additive approximation is not the cause.
 - IO: in-house JPEG Baseline (8-bit sequential, grayscale and YCbCr) and JPEG
