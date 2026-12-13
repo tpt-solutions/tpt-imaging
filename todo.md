@@ -189,7 +189,7 @@ Rules for every task: no FFI, no Apache-only / copyleft dependencies, `cargo den
 
 ### Isosurface extraction
 - [x] Marching Cubes (baseline) (table generated and committed, checked against the generator; marching tetrahedra also kept)
-- [ ] Topology-preserving variant (Custodio et al. / asymptotic-decider based; cite and study the paper)
+- [ ] Topology-preserving variant (Lewiner et al. 2003 face and interior tests, read; Custódio 2013 citation unverified; Ségonne 2007 not yet read; see ADR-007). Current face-consistent rule is watertight but lacks the interior test.
 - [x] Parallelized extraction with `rayon` (marching cubes and tetrahedra, feature `rayon`; BVH build not parallelised)
 - [x] Vertex welding and consistent orientation
 - [x] Sub-voxel placement and voxel-to-world transform

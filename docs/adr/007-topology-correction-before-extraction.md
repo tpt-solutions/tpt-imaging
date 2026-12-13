@@ -1,7 +1,10 @@
 # ADR-007: Topology correction of the input before isosurface extraction
 
 - **Status:** Accepted, on the evidence in `docs/research/topology-preserving-isosurface.md`. That evidence is abstract-level: titles, venues and abstracts were checked, but the full texts of Ségonne et al. (2007), Custódio et al. (2013) and Lewiner et al. (2003) have not been read. Supersedes the rationale in ADR-003.
-- **Open before implementation:** the ambiguous-case rule in step 2 is still to be chosen from the full texts.
+- **Sources read so far:** Lewiner, Lopes, Vieira and Tavares (2003), *Efficient implementation of Marching Cubes' cases with topological guarantees*, J. Graphics Tools 8(2), read in full from the copy at `https://www.cin.ufpe.br/~sbm/CGartigos/marching_cubes_jgt.pdf`. Ségonne, Pacheco and Fischl (2007), IEEE TMI 26(4), DOI 10.1109/TMI.2006.887364: not yet read (the FreeSurfer PDF URL returned 404; an MGH copy is listed at `https://www.nmr.mgh.harvard.edu/node/997`).
+- **Citation correction:** the "Custódio et al. (2013)" entry could not be verified. The only Custódio paper found is Custódio, Pesco and Silva (2019), an extended triangulation for Marching Cubes 33. Confirm or replace this citation before relying on it.
+- **Open before implementation:** the ambiguous-case rule in step 2 is still to be chosen. Lewiner et al. show that face tests alone (the Nielson–Hamann rule) can leave cracks and wrong topology on some inputs. Their guarantee needs both face tests and interior tests, with a 730-subcase table (Chernyaev's MC33 completed by them). The source code is online, and its licence is not yet checked against the policy in ADR-005.
+- **Current code:** `tpt-imaging-mesh/src/marching_cubes.rs` uses a generated face-consistent rule. It is watertight, but it has no interior test, so it does not carry Lewiner's topology guarantee. The wording in step 3 should not claim that guarantee until a rule with the interior tests is implemented.
 
 ## Context
 
