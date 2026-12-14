@@ -335,11 +335,11 @@ Scope and decisions: see `docs/phase5-scope.md`, ADR-005 (in-house numerics) and
 - [x] README: corrected the DICOM and Python status lines and added a quick start (commands checked against the source)
 - [x] Decided 2026-12-15: examples and tests default to synthetic data. Users bring their own images with `scripts/fetch_test_data.py import` (copies to git-ignored `test-data/user/`, records SHA-256, privacy note in `docs/test-data.md`). The shipped manifest stays empty unless a licence-reviewed dataset is later approved.
 - [x] `examples/python/quickstart.py --input` and `examples/cli/pipeline.sh` accept user images (both verified on an imported copy).
-- [ ] `tptimg doctor`: preflight report for an input (format, shape, spacing, orientation, value range, empty or constant volumes) before a long run
-- [ ] Topology report: one-page summary for a mesh (genus, manifold and closed checks, component count, thickness and sulcal statistics) to make comparison with FreeSurfer outputs easier
+- [x] `tptimg doctor`: preflight report for an input (format, shape, spacing, orientation, value range, empty or constant volumes) before a long run (`--strict` exits 3 on any problem; 3 CLI tests)
+- [~] Topology report: `tptimg mesh report` gives the mesh summary (closed, manifold, orientable, self-crossings, Euler characteristic, genus, area, volume, convex-hull proxies). Not done: thickness and sulcal statistics in the same summary, and a comparison layout for FreeSurfer outputs. Note: `mesh report` shows the level-200 surface of the synthetic head (pipeline step 6) with 224 components and genus 762, and `head_white.obj` has 2 self-crossing face pairs.
 - [ ] Wheels and CI for Linux and macOS, so the Python examples run on other platforms (only the Windows wheel is verified today)
-- [ ] Examples for the mesh and topology tools (the pial phantom pipeline as a runnable example)
-- [ ] Sanity check in the Python example for the surface count against an analytic sphere (currently printed, not asserted)
+- [x] Examples for the mesh and topology tools: `examples/python/mesh_topology.py` (sphere area, closedness, Euler characteristic, convexity proxies, OBJ round trip, shell thickness). The pial pipeline is `segment_and_surface.py`.
+- [x] Sanity check for the surface against an analytic sphere, now asserted in `mesh_topology.py` (area within 5 per cent of 4 pi r^2, closed with Euler characteristic 2). `quickstart.py` itself uses the head phantom and has no sphere check.
 
 ### Built-in synthetic dataset (plan: `glistening-questing-dragon.md`)
 - [x] Stage 1, core: `phantom::head` with skull and scalp labels (4, 5), optional partial volume (block-average, majority label), and Rician or Gaussian noise. Tests: determinism, brain identical to `tissue`, nesting order (fine 1-D sampling), partial volume 0 equals 1, partial volume keeps head and WM within tolerance, Rician non-negative. Limits found: the skull and scalp are about 0.7 voxels thick on a 48 grid, so they can vanish at low resolution; majority labelling shrinks thin outer shells by about 5% under partial volume. Both are documented in the docs stage. Not yet done: sharing the block-average logic with `pial_partial_volume.rs`.
@@ -347,7 +347,7 @@ Scope and decisions: see `docs/phase5-scope.md`, ADR-005 (in-house numerics) and
 - [x] Stage 3, Python: `phantom_fns.rs` exposing `head`, `deformed_pair`, `rigid_pair`, `sphere`, `torus`, `shepp_logan`; re-exported and stubbed; `tests/test_phantom.py` (21 tests). All 134 binding tests pass against a fresh release wheel in a clean venv. The pair docs now state that `max_displacement` is the peak of each velocity component, so the peak displacement magnitude is only approximate.
 - [x] Stage 4, CLI: `tptimg phantom head` (`--shape`, `--spacing`, `--seed`, `--noise`, `--rician`, `--bias`, `--partial-volume`, `--labels`) and `tptimg phantom pair` (`--kind deformed|rigid`, `--max-displacement`, `--smoothness`, `--seed`, `--translation`, `--rotation`, `--displacement DIR`). Man pages and completions come from the clap tree, so they include the new commands. Integration tests: head equals the core generator, seeded output is byte-identical, bad shape exits 2, rigid translation moves content exactly, and mismatched options exit 2. Full CLI suite (35 tests) passes, clippy clean.
 - [x] Stage 5, examples and docs: `pipeline.sh` makes its own head with `tptimg phantom head` and needs the surface level for a user image; `quickstart.py` uses `ti.head`; added `segment_and_surface.py` (Dice 0.998 and 0.999; thickness 5.753 against 5.748 from truth) and `register.py` (rigid parameters within 0.12 voxels); `docs/synthetic-data.md` has a limits section; changelogs updated. The first `register.py` check was a residual-error ratio of 0.31 against 0.20, which failed. The ratio was the same under three optimiser settings, so it is probably the interpolation floor of the round trip. The check was changed to the recovered parameters (0.25 voxels, 0.01 rad), and the change is recorded in the script and in `docs/synthetic-data.md`. Not yet done: a Python non-rigid registration, so the smooth-deformation case is reported only.
-- [ ] Final verification: fmt, clippy, workspace tests, `cargo deny`, fresh wheel in a venv with pytest, every example run end to end.
+- [x] Final verification (Windows, 2026-12-15): `cargo fmt --check`, `clippy -D warnings`, `cargo test --workspace` (ignored tests not run), `cargo deny check`, a fresh release wheel in a clean venv with 134 pytest tests passing, and every example run end to end (`quickstart.py`, `segment_and_surface.py`, `register.py`, `mesh_topology.py`, `cli/pipeline.sh`). Not run on Linux or macOS.
 
 ### Pipeline and integration
 - [ ] `tptimg recon` end-to-end command (DICOM -> surfaces + stats)
@@ -356,7 +356,7 @@ Scope and decisions: see `docs/phase5-scope.md`, ADR-005 (in-house numerics) and
   tested against an installed wheel (107 pytest tests).
 - [ ] Validation against FreeSurfer outputs (external reference, non-redistributed)
 - [ ] Performance and memory profiling on full-resolution T1 scans
-- [ ] Clinical-use disclaimer / regulatory notes in docs (research use only unless validated)
+- [~] Clinical-use disclaimer / regulatory notes in docs (research use only unless validated). README says "Nothing here is ready for clinical use", and `docs/phase5-scope.md` says research use only. Regulatory notes are not written.
 
 **Milestone 5:** Full cortical surface reconstruction from a T1 MRI, with parcellation and thickness maps, validated against FreeSurfer.
 

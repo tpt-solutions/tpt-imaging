@@ -9,6 +9,9 @@ All notable changes to `tpt-imaging-cli` are documented here. The format follows
 ### Added
 
 - `tptimg` binary with `clap`-based subcommands and a global `-v` verbosity flag.
+- `tptimg doctor` (preflight report; `--strict` exits 3 on any problem) and
+  `tptimg mesh report` (closed, manifold, orientable, Euler characteristic, genus,
+  area, volume, convex-hull proxies).
 - `tptimg info`: prints format, gzip status, shape, datatype, spacing, origin,
   and orientation code from the file header.
 - `tptimg convert`: converts between NIfTI, NRRD, and Analyze, with an optional

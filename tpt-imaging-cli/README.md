@@ -72,6 +72,26 @@ tptimg threshold brain.nii.gz mask.nii.gz --lo 100        # upper bound is +infi
 With `--otsu`, the lower bound comes from Otsu's method and any `--hi` value is
 ignored. Without `--otsu`, `--lo` is required.
 
+Check an image before a long run. `doctor` prints the shape, spacing, orientation
+and value range, and lists problems: NaN or infinite voxels, an empty or constant
+volume, non-positive spacing, a non-3-D image, and spacing ratios above 4. It exits
+0 even when it finds problems, unless `--strict` is given (then exit 3).
+
+```sh
+tptimg doctor brain.nii.gz
+tptimg doctor brain.nii.gz --strict   # for scripts: exit 3 on any problem
+```
+
+Report on a mesh. `mesh report` prints the vertex, face and edge counts, whether
+the mesh is closed, manifold and orientable, self-crossing face pairs, the Euler
+characteristic, the genus (only for a closed, manifold mesh), area, enclosed volume,
+and the convex-hull gyrification index and maximum sulcal depth. The last two are
+proxies, not FreeSurfer's measures.
+
+```sh
+tptimg mesh report surface.obj
+```
+
 ## Logging and progress
 
 Results go to stdout; everything else goes to stderr.

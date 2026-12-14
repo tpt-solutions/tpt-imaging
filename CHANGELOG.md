@@ -8,6 +8,15 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `tptimg doctor`: preflight report for an image (shape, spacing, orientation,
+  value range, NaN or infinite voxels, empty or constant volumes). `--strict` exits 3
+  when a problem is found.
+- `tptimg mesh report`: topology and size summary for an OBJ, PLY or STL file
+  (closed, manifold, orientable, self-crossings, Euler characteristic, genus, area,
+  volume, convex-hull proxies). The mesh crate now re-exports `analyze`.
+- `examples/python/mesh_topology.py`: checks area, closedness, Euler characteristic,
+  convexity proxies, OBJ round trip and shell thickness on synthetic spheres against
+  fixed tolerances.
 - Synthetic test data with known ground truth, so the pipeline runs without any
   downloaded data. Described, with its limits, in `docs/synthetic-data.md`.
   - Core: `phantom::head` (T1-like head with white and grey matter, CSF, skull and
