@@ -388,6 +388,137 @@ mod oracle_tests {
         count
     }
 
+    fn find(parent: &mut [usize; 8], i: usize) -> usize {
+        let mut r = i;
+        while parent[r] != r {
+            r = parent[r];
+        }
+        r
+    }
+
+    /// Predicted number of positive components from face decisions alone.
+    ///
+    /// Positive corners start as separate classes. A non-ambiguous face joins all its positive
+    /// corners. An ambiguous face joins its positive diagonal pair when its saddle value is
+    /// positive. Each class is then one component.
+    fn predict_from_faces(v: &[f64; 8]) -> usize {
+        let mut parent = [0usize, 1, 2, 3, 4, 5, 6, 7];
+        for face in FACES {
+            let f = [v[face[0]], v[face[1]], v[face[2]], v[face[3]]];
+            let positive: Vec<usize> = face.iter().copied().filter(|&c| v[c] >= 0.0).collect();
+            match resolve_face(f) {
+                None => {
+                    for w in positive.windows(2) {
+                        let (a, b) = (find(&mut parent, w[0]), find(&mut parent, w[1]));
+                        parent[a] = b;
+                    }
+                }
+                Some(FaceJoin::Positive) => {
+                    // The positive diagonal pair is the two positive corners of this face.
+                    let (a, b) = (
+                        find(&mut parent, positive[0]),
+                        find(&mut parent, positive[1]),
+                    );
+                    parent[a] = b;
+                }
+                Some(FaceJoin::Negative) => {}
+            }
+        }
+        let mut roots: Vec<usize> = (0..8)
+            .filter(|&c| v[c] >= 0.0)
+            .map(|c| find(&mut parent, c))
+            .collect();
+        roots.sort_unstable();
+        roots.dedup();
+        roots.len()
+    }
+
+    #[test]
+    fn face_rule_predicts_count_without_interior_saddles() {
+        let mut state = 0x005E_ED0F_FACE_u64;
+        let (mut compared, mut mismatches) = (0usize, Vec::new());
+        for mask in 0..256usize {
+            for _ in 0..SAMPLES {
+                let mut v = [0.0f64; 8];
+                for (i, vi) in v.iter_mut().enumerate() {
+                    let mag = 0.05 + 0.95 * lcg(&mut state);
+                    *vi = if mask >> i & 1 == 1 { mag } else { -mag };
+                }
+                if !interior_saddles(v).is_empty() {
+                    continue;
+                }
+                if FACES
+                    .iter()
+                    .any(|&face| face_saddle(&v, face).is_some_and(|s| s.abs() < 0.02))
+                {
+                    continue;
+                }
+                compared += 1;
+                let oracle = positive_components(&Trilinear::new(v));
+                let predicted = predict_from_faces(&v);
+                if oracle != predicted {
+                    mismatches.push((mask, oracle, predicted));
+                }
+            }
+        }
+        assert!(compared > 10_000, "only {compared} samples compared");
+        assert!(
+            mismatches.is_empty(),
+            "{} of {compared} mismatches, first few (mask, oracle, predicted): {:?}",
+            mismatches.len(),
+            &mismatches[..mismatches.len().min(8)]
+        );
+    }
+
+    /// Diagnostic: how the face-only prediction fares on samples with an interior saddle,
+    /// grouped by the sign of the saddle value. Run with `--ignored --nocapture`.
+    #[test]
+    #[ignore = "diagnostic: prints tallies, run with --ignored --nocapture"]
+    fn diagnostic_interior_saddle_agreement() {
+        let mut state = 0xD1A6_0057_1CE5_u64;
+        // [saddle positive, saddle negative] × [agree, disagree]
+        let mut tally = [[0usize; 2]; 2];
+        // Rows: predicted classes (capped at 3). Columns: oracle count (capped at 3).
+        let mut by_classes = [[0usize; 4]; 4];
+        for mask in 0..256usize {
+            for _ in 0..SAMPLES {
+                let mut v = [0.0f64; 8];
+                for (i, vi) in v.iter_mut().enumerate() {
+                    let mag = 0.05 + 0.95 * lcg(&mut state);
+                    *vi = if mask >> i & 1 == 1 { mag } else { -mag };
+                }
+                let saddles = interior_saddles(v);
+                if saddles.is_empty()
+                    || saddles.iter().any(|s| s.value.abs() < 0.02)
+                    || FACES
+                        .iter()
+                        .any(|&face| face_saddle(&v, face).is_some_and(|s| s.abs() < 0.02))
+                {
+                    continue;
+                }
+                let oracle = positive_components(&Trilinear::new(v));
+                let predicted = predict_from_faces(&v);
+                let sign = usize::from(saddles[0].value < 0.0);
+                tally[sign][usize::from(oracle != predicted)] += 1;
+                if saddles[0].value > 0.0 {
+                    // Positive saddle: group by predicted classes, record the oracle count.
+                    by_classes[predicted.min(3)][oracle.min(3)] += 1;
+                }
+            }
+        }
+        eprintln!(
+            "interior saddle, positive value: agree {} disagree {}",
+            tally[0][0], tally[0][1]
+        );
+        eprintln!(
+            "interior saddle, negative value: agree {} disagree {}",
+            tally[1][0], tally[1][1]
+        );
+        for (p, row) in by_classes.iter().enumerate() {
+            eprintln!("positive saddle, predicted {p}: oracle 0..3 counts {row:?}");
+        }
+    }
+
     #[test]
     fn oracle_component_counts_per_sign_pattern() {
         let mut state = 0x0F0F_1234_5678_9ABC_u64;
