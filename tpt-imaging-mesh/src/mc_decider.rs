@@ -9,8 +9,115 @@
 //! `(1, 0)`, `f[2]` at `(1, 1)` and `f[3]` at `(0, 1)`. Values are already shifted
 //! by the iso level. A corner is positive when its value is at least zero.
 //!
-//! This is the first stage of the in-house interior-test implementation described
-//! in ADR-007. It is not yet used by the extractor.
+//! Interior ambiguity uses the critical points of the trilinear interpolant of the
+//! cube ([`interior_saddles`]). These are stage 2 of the in-house implementation
+//! described in ADR-007. Neither part is used by the extractor yet.
+
+/// Trilinear interpolant of a cube, `a + bx x + by y + bz z + pxy x y + pxz x z + pyz y z + pxyz x y z`.
+#[derive(Clone, Copy, Debug)]
+struct Trilinear {
+    a: f64,
+    bx: f64,
+    by: f64,
+    bz: f64,
+    pxy: f64,
+    pxz: f64,
+    pyz: f64,
+    pxyz: f64,
+}
+
+impl Trilinear {
+    /// Coefficients from the eight corners, where corner `i` sits at `(i & 1, (i >> 1) & 1, (i >> 2) & 1)`.
+    fn new(v: [f64; 8]) -> Self {
+        Self {
+            a: v[0],
+            bx: v[1] - v[0],
+            by: v[2] - v[0],
+            bz: v[4] - v[0],
+            pxy: v[0] - v[1] - v[2] + v[3],
+            pxz: v[0] - v[1] - v[4] + v[5],
+            pyz: v[0] - v[2] - v[4] + v[6],
+            pxyz: -v[0] + v[1] + v[2] - v[3] + v[4] - v[5] - v[6] + v[7],
+        }
+    }
+
+    fn eval(&self, [x, y, z]: [f64; 3]) -> f64 {
+        self.a
+            + self.bx * x
+            + self.by * y
+            + self.bz * z
+            + self.pxy * x * y
+            + self.pxz * x * z
+            + self.pyz * y * z
+            + self.pxyz * x * y * z
+    }
+}
+
+/// A critical point of the trilinear interpolant strictly inside the cube.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct InteriorSaddle {
+    /// Position in cube coordinates, each component in `(0, 1)`.
+    pub(crate) point: [f64; 3],
+    /// Interpolant value at the point, with the iso level already subtracted.
+    pub(crate) value: f64,
+}
+
+/// Critical points of the trilinear interpolant of a cube that lie strictly inside it.
+///
+/// The gradient equations for x and y are linear once z is fixed:
+/// `k(z) = pxy + pxyz z`, `x = -(by + pyz z) / k`, `y = -(bx + pxz z) / k`.
+/// Substituting into the z-equation and multiplying by `k²` gives a quadratic in `z`.
+/// Its coefficients are recovered from three samples, which is exact for a quadratic.
+/// At most two critical points are returned. Cubes where `k` vanishes at a critical point
+/// are skipped, which only happens on a measure-zero set of corner values.
+pub(crate) fn interior_saddles(v: [f64; 8]) -> Vec<InteriorSaddle> {
+    let t = Trilinear::new(v);
+    let p = |z: f64| {
+        let k = t.pxy + t.pxyz * z;
+        let ux = t.by + t.pyz * z;
+        let uy = t.bx + t.pxz * z;
+        t.bz * k * k - t.pxz * ux * k - t.pyz * uy * k + t.pxyz * ux * uy
+    };
+    let (p0, pp, pm) = (p(0.0), p(1.0), p(-1.0));
+    let qc = p0;
+    let qb = (pp - pm) / 2.0;
+    let qa = f64::midpoint(pp, pm) - p0;
+    let zs: Vec<f64> = if qa.abs() < 1e-14 {
+        if qb == 0.0 {
+            Vec::new()
+        } else {
+            vec![-qc / qb]
+        }
+    } else {
+        let disc = qb * qb - 4.0 * qa * qc;
+        if disc < 0.0 {
+            Vec::new()
+        } else {
+            let r = disc.sqrt();
+            vec![(-qb + r) / (2.0 * qa), (-qb - r) / (2.0 * qa)]
+        }
+    };
+    let mut out = Vec::new();
+    for z in zs {
+        if !(z > 0.0 && z < 1.0) {
+            continue;
+        }
+        let k = t.pxy + t.pxyz * z;
+        if k.abs() < 1e-14 {
+            continue;
+        }
+        let x = -(t.by + t.pyz * z) / k;
+        let y = -(t.bx + t.pxz * z) / k;
+        if x > 0.0 && x < 1.0 && y > 0.0 && y < 1.0 {
+            let point = [x, y, z];
+            out.push(InteriorSaddle {
+                point,
+                value: t.eval(point),
+            });
+        }
+    }
+    out
+}
 
 /// The sign class whose corners are joined through an ambiguous face.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,6 +147,160 @@ pub(crate) fn resolve_face(f: [f64; 4]) -> Option<FaceJoin> {
     } else {
         FaceJoin::Negative
     })
+}
+
+#[cfg(test)]
+mod interior_tests {
+    use super::*;
+
+    fn lcg(state: &mut u64) -> f64 {
+        *state = state
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        ((*state >> 11) as f64 / (1u64 << 53) as f64) * 2.0 - 1.0
+    }
+
+    fn random_cube(state: &mut u64) -> [f64; 8] {
+        let mut v = [0.0; 8];
+        for x in &mut v {
+            *x = lcg(state);
+        }
+        v
+    }
+
+    /// Gradient of the trilinear interpolant at `p`.
+    fn grad(t: &Trilinear, [x, y, z]: [f64; 3]) -> [f64; 3] {
+        [
+            t.bx + t.pxy * y + t.pxz * z + t.pxyz * y * z,
+            t.by + t.pxy * x + t.pyz * z + t.pxyz * x * z,
+            t.bz + t.pxz * x + t.pyz * y + t.pxyz * x * y,
+        ]
+    }
+
+    /// Hessian of the trilinear interpolant at `p`. Its diagonal is zero.
+    fn hessian(t: &Trilinear, [x, y, z]: [f64; 3]) -> [[f64; 3]; 3] {
+        [
+            [0.0, t.pxy + t.pxyz * z, t.pxz + t.pxyz * y],
+            [t.pxy + t.pxyz * z, 0.0, t.pyz + t.pxyz * x],
+            [t.pxz + t.pxyz * y, t.pyz + t.pxyz * x, 0.0],
+        ]
+    }
+
+    fn det3(m: &[[f64; 3]; 3]) -> f64 {
+        m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1])
+            - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
+            + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0])
+    }
+
+    /// Solves `m x = r` by Cramer's rule.
+    fn solve3(m: &[[f64; 3]; 3], r: [f64; 3]) -> Option<[f64; 3]> {
+        let d = det3(m);
+        if d.abs() < 1e-300 {
+            return None;
+        }
+        let mut out = [0.0; 3];
+        for col in 0..3 {
+            let mut mc = *m;
+            for row in 0..3 {
+                mc[row][col] = r[row];
+            }
+            out[col] = det3(&mc) / d;
+        }
+        Some(out)
+    }
+
+    #[test]
+    fn coefficients_reproduce_the_corners() {
+        let mut state = 0x1234_5678_9ABC_DEF0_u64;
+        for _ in 0..200 {
+            let v = random_cube(&mut state);
+            let t = Trilinear::new(v);
+            for (i, &vi) in v.iter().enumerate() {
+                let p = [(i & 1) as f64, ((i >> 1) & 1) as f64, ((i >> 2) & 1) as f64];
+                assert!((t.eval(p) - vi).abs() < 1e-12, "corner {i}");
+            }
+        }
+    }
+
+    #[test]
+    fn returned_points_are_interior_critical_points() {
+        let mut state = 0x0BAD_CAFE_F00D_1234_u64;
+        let mut found = 0;
+        for _ in 0..5000 {
+            let v = random_cube(&mut state);
+            let t = Trilinear::new(v);
+            for s in interior_saddles(v) {
+                found += 1;
+                let g = grad(&t, s.point);
+                let scale = t.pxy.abs() + t.pxz.abs() + t.pyz.abs() + t.pxyz.abs() + 1.0;
+                for c in g {
+                    assert!(c.abs() < 1e-9 * scale, "gradient {g:?} at {:?}", s.point);
+                }
+                for c in s.point {
+                    assert!(c > 0.0 && c < 1.0, "point {:?}", s.point);
+                }
+                assert!((s.value - t.eval(s.point)).abs() < 1e-12);
+            }
+        }
+        assert!(found > 500, "only {found} interior saddles in the sample");
+    }
+
+    #[test]
+    fn no_interior_saddle_is_missed_by_newton_search() {
+        // Newton from a grid of starts inside the cube. Every converged interior point
+        // must be one that interior_saddles returns.
+        let mut state = 0x7777_1111_2222_3333_u64;
+        let starts: Vec<[f64; 3]> = {
+            let g = [0.1, 0.3, 0.5, 0.7, 0.9];
+            let mut s = Vec::new();
+            for &x in &g {
+                for &y in &g {
+                    for &z in &g {
+                        s.push([x, y, z]);
+                    }
+                }
+            }
+            s
+        };
+        let mut checked = 0;
+        for _ in 0..400 {
+            let v = random_cube(&mut state);
+            let t = Trilinear::new(v);
+            let ours = interior_saddles(v);
+            for s0 in &starts {
+                let mut p = *s0;
+                let mut converged = false;
+                for _ in 0..60 {
+                    let Some(step) = solve3(&hessian(&t, p), grad(&t, p)) else {
+                        break;
+                    };
+                    for i in 0..3 {
+                        p[i] -= step[i];
+                    }
+                    if step.iter().all(|c| c.abs() < 1e-13) {
+                        converged = true;
+                        break;
+                    }
+                    if p.iter().any(|c| !c.is_finite() || c.abs() > 1e3) {
+                        break;
+                    }
+                }
+                let inside = p.iter().all(|&c| c > 1e-9 && c < 1.0 - 1e-9);
+                if converged && inside {
+                    checked += 1;
+                    assert!(
+                        ours.iter()
+                            .any(|s| (0..3).all(|i| (s.point[i] - p[i]).abs() < 1e-6)),
+                        "Newton found {p:?} that interior_saddles missed; v = {v:?}"
+                    );
+                }
+            }
+        }
+        assert!(
+            checked > 100,
+            "Newton converged on only {checked} interior points"
+        );
+    }
 }
 
 #[cfg(test)]

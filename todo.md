@@ -191,7 +191,7 @@ Rules for every task: no FFI, no Apache-only / copyleft dependencies, `cargo den
 - [x] Marching Cubes (baseline) (table generated and committed, checked against the generator; marching tetrahedra also kept)
 - [ ] Topology-preserving variant (Lewiner et al. 2003 face and interior tests, read; Custódio 2013 citation unverified; Ségonne 2007 not yet read; see ADR-007). Current face-consistent rule is watertight but lacks the interior test. Decided: implement the Lewiner/Chernyaev face and interior tests in-house from the paper, with exhaustive checks; no released code copied (licence of the original release unconfirmed).
   - [x] Stage 1: face asymptotic decider (`tpt-imaging-mesh/src/mc_decider.rs`). Saddle sign decides the joined sign class. Tests: explicit cases, agreement with grid flood fill on 800 random faces, invariance under corner rotation. Not yet used by the extractor.
-  - [ ] Stage 2: interior test for internal ambiguity (trilinear saddle inside the cube).
+  - [x] Stage 2: interior critical points of the trilinear cube (`interior_saddles` in `mc_decider.rs`). Quadratic in z after eliminating x and y. Tests: coefficients reproduce corners, returned points are interior critical points, and a Newton search from 125 starts finds nothing the solver missed. The rule that turns the saddle value into a sign decision is stage 3.
   - [ ] Stage 3: per-case tiling, verified exhaustively over the 256 configurations.
   - [ ] Stage 4: wire into marching cubes; check watertightness and topology on phantoms, then restore the topology wording.
 - [x] Parallelized extraction with `rayon` (marching cubes and tetrahedra, feature `rayon`; BVH build not parallelised)
