@@ -19,6 +19,13 @@ use tpt_imaging_core::{
 use crate::{close, fill_holes, label_components, open, otsu_threshold, threshold, to_f64s};
 
 /// How [`brain_mask`] chooses its intensity threshold.
+///
+/// # Example
+/// ```
+/// use tpt_imaging_process::{BrainMaskOptions, MaskThreshold};
+/// let options = BrainMaskOptions { threshold: MaskThreshold::Value(100.0), ..Default::default() };
+/// assert_eq!(options.threshold, MaskThreshold::Value(100.0));
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum MaskThreshold {
     /// The valley after the background peak. The background is the most

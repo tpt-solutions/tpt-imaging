@@ -161,6 +161,14 @@ impl TransferSyntax {
 }
 
 /// Options for reading DICOM data.
+///
+/// # Example
+/// ```
+/// use tpt_imaging_io::DicomOptions;
+/// // Drop patient identifiers when reading. The default keeps them.
+/// let options = DicomOptions { skip_phi: true, ..Default::default() };
+/// assert!(options.skip_phi);
+/// ```
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct DicomOptions {
     /// Leave patient identifying tags out of the metadata. Default `false`.

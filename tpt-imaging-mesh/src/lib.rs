@@ -169,6 +169,18 @@ impl From<std::io::Error> for Error {
 pub type Result<T> = std::result::Result<T, Error>;
 
 /// An indexed triangle mesh.
+///
+/// # Example
+/// ```
+/// use tpt_imaging_mesh::TriMesh;
+/// // A tetrahedron with outward-facing faces.
+/// let mesh = TriMesh::new(
+///     vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+///     vec![[0, 2, 1], [0, 1, 3], [0, 3, 2], [1, 2, 3]],
+/// ).unwrap();
+/// assert!((mesh.area() - (1.5 + 3f64.sqrt() / 2.0)).abs() < 1e-12);
+/// assert!((mesh.signed_volume() - 1.0 / 6.0).abs() < 1e-12);
+/// ```
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct TriMesh {
     /// Vertex positions.

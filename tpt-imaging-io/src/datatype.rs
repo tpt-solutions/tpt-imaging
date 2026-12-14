@@ -6,6 +6,13 @@ use tpt_imaging_core::Pixel;
 use crate::error::{invalid, unsupported, Result};
 
 /// The numeric type of voxels as stored in a file.
+///
+/// # Example
+/// ```
+/// use tpt_imaging_io::DataType;
+/// assert_eq!(DataType::I16.size(), 2);
+/// assert_eq!(DataType::from_nifti_code(DataType::I16.nifti_code()).unwrap(), DataType::I16);
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DataType {
     /// Unsigned 8-bit integer.

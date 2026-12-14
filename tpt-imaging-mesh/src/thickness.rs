@@ -31,6 +31,12 @@ use crate::bvh::Bvh;
 use crate::{Error, Point, Result, TriMesh};
 
 /// How per-vertex thickness is estimated.
+///
+/// # Example
+/// ```
+/// use tpt_imaging_mesh::ThicknessMode;
+/// assert_eq!(ThicknessMode::default(), ThicknessMode::WhiteToPial);
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[non_exhaustive]
 pub enum ThicknessMode {

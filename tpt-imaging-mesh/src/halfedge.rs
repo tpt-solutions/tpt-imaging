@@ -29,6 +29,19 @@ pub struct HalfEdge {
 }
 
 /// Half-edge connectivity over a validated manifold triangle mesh.
+///
+/// # Example
+/// ```
+/// use tpt_imaging_mesh::{HalfEdgeMesh, TriMesh};
+/// // Two triangles that share a diagonal: a square, open along its four sides.
+/// let mesh = TriMesh::new(
+///     vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 1.0, 0.0], [0.0, 1.0, 0.0]],
+///     vec![[0, 1, 2], [0, 2, 3]],
+/// ).unwrap();
+/// let he = HalfEdgeMesh::new(mesh).unwrap();
+/// assert_eq!(he.face_count(), 2);
+/// assert_eq!(he.boundary_loops().len(), 1);
+/// ```
 #[derive(Debug, Clone, PartialEq)]
 pub struct HalfEdgeMesh {
     vertices: Vec<Point>,

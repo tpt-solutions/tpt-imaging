@@ -56,6 +56,20 @@ struct Item {
 }
 
 /// Axis-aligned bounding volume hierarchy over the faces of a [`TriMesh`].
+///
+/// # Example
+/// ```
+/// use tpt_imaging_mesh::{Bvh, TriMesh};
+/// let mesh = TriMesh::new(
+///     vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+///     vec![[0, 1, 2]],
+/// ).unwrap();
+/// let bvh = Bvh::new(&mesh).unwrap();
+/// // Cast a ray straight down from above the triangle.
+/// let hit = bvh.ray_closest([0.2, 0.2, 1.0], [0.0, 0.0, -1.0]).unwrap();
+/// assert!((hit.t - 1.0).abs() < 1e-12);
+/// assert_eq!(hit.face, 0);
+/// ```
 #[derive(Debug, Clone)]
 pub struct Bvh {
     nodes: Vec<Node>,

@@ -174,6 +174,19 @@ impl Deref for ManifoldMesh {
 }
 
 /// A manifold mesh with no boundary edges.
+///
+/// # Example
+/// ```
+/// use tpt_imaging_mesh::{analyze, ClosedMesh, ManifoldMesh, TriMesh};
+/// let tetra = TriMesh::new(
+///     vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+///     vec![[0, 2, 1], [0, 1, 3], [0, 3, 2], [1, 2, 3]],
+/// ).unwrap();
+/// let closed = ClosedMesh::new(ManifoldMesh::new(tetra).unwrap()).unwrap();
+/// let t = analyze(&closed);
+/// assert_eq!(t.euler, 2);
+/// assert_eq!(t.boundary_edges, 0);
+/// ```
 #[derive(Debug, Clone, PartialEq)]
 pub struct ClosedMesh(ManifoldMesh);
 
