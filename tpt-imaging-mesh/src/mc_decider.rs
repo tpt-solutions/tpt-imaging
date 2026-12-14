@@ -304,6 +304,144 @@ mod interior_tests {
 }
 
 #[cfg(test)]
+mod oracle_tests {
+    use super::*;
+
+    /// Grid resolution of the numerical oracle, per axis.
+    const N: usize = 32;
+    /// Random corner-value samples per sign pattern.
+    const SAMPLES: usize = 60;
+
+    fn lcg(state: &mut u64) -> f64 {
+        *state = state
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        (*state >> 11) as f64 / (1u64 << 53) as f64
+    }
+
+    /// Cube faces as cyclic corner loops.
+    const FACES: [[usize; 4]; 6] = [
+        [0, 1, 3, 2],
+        [4, 5, 7, 6],
+        [0, 1, 5, 4],
+        [2, 3, 7, 6],
+        [0, 2, 6, 4],
+        [1, 3, 7, 5],
+    ];
+
+    /// Saddle value of a face, or `None` when the face is not ambiguous.
+    fn face_saddle(v: &[f64; 8], face: [usize; 4]) -> Option<f64> {
+        let f = [v[face[0]], v[face[1]], v[face[2]], v[face[3]]];
+        resolve_face(f)?;
+        Some((f[0] * f[2] - f[1] * f[3]) / (f[0] + f[2] - f[1] - f[3]))
+    }
+
+    /// Number of 6-connected components of `value >= 0` on the `N³` grid of the cube.
+    fn positive_components(t: &Trilinear) -> usize {
+        let total = N * N * N;
+        let value: Vec<f64> = (0..total)
+            .map(|i| {
+                let x = (i % N) as f64 / (N - 1) as f64;
+                let y = ((i / N) % N) as f64 / (N - 1) as f64;
+                let z = (i / (N * N)) as f64 / (N - 1) as f64;
+                t.eval([x, y, z])
+            })
+            .collect();
+        let mut seen = vec![false; total];
+        let mut count = 0;
+        let mut stack = Vec::new();
+        for start in 0..total {
+            if seen[start] || value[start] < 0.0 {
+                continue;
+            }
+            count += 1;
+            seen[start] = true;
+            stack.push(start);
+            while let Some(i) = stack.pop() {
+                let (x, y, z) = (i % N, (i / N) % N, i / (N * N));
+                let mut push = |j: usize| {
+                    if !seen[j] && value[j] >= 0.0 {
+                        seen[j] = true;
+                        stack.push(j);
+                    }
+                };
+                if x > 0 {
+                    push(i - 1);
+                }
+                if x + 1 < N {
+                    push(i + 1);
+                }
+                if y > 0 {
+                    push(i - N);
+                }
+                if y + 1 < N {
+                    push(i + N);
+                }
+                if z > 0 {
+                    push(i - N * N);
+                }
+                if z + 1 < N {
+                    push(i + N * N);
+                }
+            }
+        }
+        count
+    }
+
+    #[test]
+    fn oracle_component_counts_per_sign_pattern() {
+        let mut state = 0x0F0F_1234_5678_9ABC_u64;
+        let mut observed: Vec<Vec<usize>> = vec![Vec::new(); 256];
+        let mut has_clean_sample = [false; 256];
+        for mask in 0..256usize {
+            for _ in 0..SAMPLES {
+                let mut v = [0.0f64; 8];
+                for (i, vi) in v.iter_mut().enumerate() {
+                    let mag = 0.05 + 0.95 * lcg(&mut state);
+                    *vi = if mask >> i & 1 == 1 { mag } else { -mag };
+                }
+                // Skip samples whose features are too close to zero for the grid to resolve.
+                let saddles = interior_saddles(v);
+                if saddles.iter().any(|s| s.value.abs() < 0.02) {
+                    continue;
+                }
+                if FACES
+                    .iter()
+                    .any(|&face| face_saddle(&v, face).is_some_and(|s| s.abs() < 0.02))
+                {
+                    continue;
+                }
+                has_clean_sample[mask] = true;
+                let ambiguous = !saddles.is_empty()
+                    || FACES.iter().any(|&face| face_saddle(&v, face).is_some());
+                let t = Trilinear::new(v);
+                let c = positive_components(&t);
+                if !ambiguous {
+                    observed[mask].push(c);
+                }
+            }
+            // Every pattern must have some clean sample.
+            assert!(
+                has_clean_sample[mask],
+                "no clean sample for mask {mask:#010b}"
+            );
+            // Unambiguous samples of one pattern must agree on the count.
+            let unambiguous: std::collections::BTreeSet<usize> =
+                observed[mask].iter().copied().collect();
+            assert!(
+                unambiguous.len() <= 1,
+                "mask {mask:#010b}: unambiguous counts {unambiguous:?}"
+            );
+        }
+        // All corners negative: no positive region. All positive: one region.
+        let none: std::collections::BTreeSet<usize> = observed[0].iter().copied().collect();
+        let one: std::collections::BTreeSet<usize> = observed[255].iter().copied().collect();
+        assert_eq!(none, [0].into_iter().collect());
+        assert_eq!(one, [1].into_iter().collect());
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
