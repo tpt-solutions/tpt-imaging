@@ -297,6 +297,12 @@ mod tests {
     }
 
     proptest::proptest! {
+        // See border.rs: file-based failure persistence is rejected under Miri.
+        #![proptest_config(proptest::prelude::ProptestConfig {
+            failure_persistence: None,
+            ..proptest::prelude::ProptestConfig::default()
+        })]
+
         #[test]
         fn inverse_round_trip_for_well_conditioned_matrices(
             d0 in 0.5f64..3.0, d1 in 0.5f64..3.0, d2 in 0.5f64..3.0,

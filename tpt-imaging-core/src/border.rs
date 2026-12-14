@@ -102,6 +102,10 @@ mod tests {
     }
 
     proptest! {
+        // File-based failure persistence calls `current_dir()`, which Miri's
+        // isolation rejects. Disable it so the test runs under `cargo miri test`.
+        #![proptest_config(ProptestConfig { failure_persistence: None, ..ProptestConfig::default() })]
+
         #[test]
         fn mirror_and_clamp_always_land_in_range(i in -1000isize..1000, n in 1usize..64) {
             let m = BorderPolicy::Mirror.resolve(i, n).unwrap();
