@@ -73,6 +73,42 @@ pub enum Metric {
     },
 }
 
+/// Which fixed-image voxels the similarity metric uses, at each pyramid level.
+///
+/// Fewer samples make each evaluation faster and the cost noisier. The cost is
+/// still a deterministic function of the parameters, so the optimiser stays repeatable.
+///
+/// # Example
+/// ```
+/// use tpt_imaging_process::{RegistrationOptions, Sampling};
+/// // Use about one voxel in ten. The same seed gives the same voxels.
+/// let options = RegistrationOptions {
+///     sampling: Sampling::Random { fraction: 0.1, seed: 42 },
+///     ..Default::default()
+/// };
+/// assert_eq!(options.sampling, Sampling::Random { fraction: 0.1, seed: 42 });
+/// ```
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Sampling {
+    /// Every voxel of the level (the default).
+    #[default]
+    Dense,
+    /// Every `step`-th voxel along each axis of the level grid. `step` must be at least 1.
+    Regular {
+        /// Stride along each axis, in voxels of the level grid.
+        step: usize,
+    },
+    /// Each voxel is kept with probability `fraction`, chosen by a hash of `seed` and the
+    /// voxel index. `fraction` must be in `(0, 1]`. The kept count is close to
+    /// `fraction` times the voxel count, not exact.
+    Random {
+        /// Expected fraction of voxels kept.
+        fraction: f64,
+        /// Seed for the hash that chooses the voxels.
+        seed: u64,
+    },
+}
+
 /// Settings for [`register`].
 ///
 /// Start from [`Default::default`] and override the fields you need.
@@ -102,6 +138,8 @@ pub struct RegistrationOptions {
     pub tolerance: f64,
     /// Start from the difference of intensity-weighted centroids.
     pub centre_init: bool,
+    /// Which fixed-image voxels the metric samples at each level.
+    pub sampling: Sampling,
 }
 
 impl Default for RegistrationOptions {
@@ -113,6 +151,7 @@ impl Default for RegistrationOptions {
             max_iterations: 300,
             tolerance: 1e-9,
             centre_init: true,
+            sampling: Sampling::Dense,
         }
     }
 }
@@ -338,6 +377,48 @@ fn nelder_mead(
         .min_by(|&a, &b| vals[a].total_cmp(&vals[b]))
         .unwrap_or(0);
     (pts[best].clone(), vals[best], evals)
+}
+
+/// For each voxel of a grid of `shape` (in linear order), whether the sampling keeps it.
+fn selected_voxels(shape: &[usize], sampling: Sampling) -> Vec<bool> {
+    let n: usize = shape.iter().product();
+    match sampling {
+        Sampling::Dense => vec![true; n],
+        Sampling::Regular { step } => Coords::new(shape)
+            .map(|index| index.iter().all(|&i| i % step == 0))
+            .collect(),
+        Sampling::Random { fraction, seed } => (0..n)
+            .map(|i| unit_hash(seed, i as u64) < fraction)
+            .collect(),
+    }
+}
+
+/// A value in `[0, 1)` from `seed` and `index`, by the SplitMix64 finaliser.
+fn unit_hash(seed: u64, index: u64) -> f64 {
+    let mut z = seed ^ index.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^= z >> 31;
+    (z >> 11) as f64 / (1u64 << 53) as f64
+}
+
+/// The fixed level's values and physical sample positions, at the voxels the sampling keeps.
+fn sampled_level(level: &Image<f64>, sampling: Sampling) -> (Vec<f64>, Vec<f64>) {
+    let all_values = to_f64s(level);
+    let affine = level.geometry().voxel_to_physical();
+    let kept = selected_voxels(level.shape(), sampling);
+    let rank = level.rank();
+    let mut values = Vec::with_capacity(kept.len());
+    let mut points = Vec::with_capacity(kept.len() * rank);
+    for (linear, index) in Coords::new(level.shape()).enumerate() {
+        if !kept[linear] {
+            continue;
+        }
+        values.push(all_values[linear]);
+        let idx: Vec<f64> = index.iter().map(|&i| i as f64).collect();
+        points.extend(affine.apply(&idx));
+    }
+    (values, points)
 }
 
 /// Fixed-level samples and the moving image they are compared with.
@@ -686,6 +767,12 @@ pub fn register<T: Pixel, U: Pixel>(
             return Err(Error::EmptyShape);
         }
     }
+    match options.sampling {
+        Sampling::Dense => {}
+        Sampling::Regular { step } if step >= 1 => {}
+        Sampling::Random { fraction, .. } if fraction > 0.0 && fraction <= 1.0 => {}
+        _ => return Err(Error::EmptyShape),
+    }
 
     let kind = options.transform;
     let n_params = param_count(kind, rank);
@@ -711,14 +798,8 @@ pub fn register<T: Pixel, U: Pixel>(
         // Pyramid level: smooth with sigma = s / 2 voxels, then sample on a grid s times coarser.
         let level = pyramid_level(fixed.shape(), fixed.geometry(), &fixed_full, s)?;
 
-        let level_values = to_f64s(&level);
         let level_geometry = level.geometry().clone();
-        let affine = level_geometry.voxel_to_physical();
-        let mut points = Vec::with_capacity(level_values.len() * rank);
-        for index in Coords::new(level.shape()) {
-            let idx: Vec<f64> = index.iter().map(|&i| i as f64).collect();
-            points.extend(affine.apply(&idx));
-        }
+        let (level_values, points) = sampled_level(&level, options.sampling);
         let problem = Problem {
             kind,
             metric: options.metric,
@@ -862,6 +943,93 @@ mod tests {
         let reg = register(&fixed, &moving, &opts).unwrap();
         assert!((reg.params[0] - 3.0).abs() < 0.3, "{:?}", reg.params);
         assert!((reg.params[1] + 3.0).abs() < 0.3, "{:?}", reg.params);
+    }
+
+    fn sampled_translation(sampling: Sampling) -> Registration {
+        let shape = [40, 40];
+        let fixed = blob(&shape, &[18.0, 20.0], 4.0);
+        let moving = blob(&shape, &[21.0, 17.0], 4.0);
+        let opts = RegistrationOptions {
+            transform: TransformKind::Translation,
+            sampling,
+            ..Default::default()
+        };
+        register(&fixed, &moving, &opts).unwrap()
+    }
+
+    #[test]
+    fn regular_sampling_recovers_the_same_translation() {
+        let dense = sampled_translation(Sampling::Dense);
+        let sparse = sampled_translation(Sampling::Regular { step: 2 });
+        assert!((sparse.params[0] - 3.0).abs() < 0.3, "{:?}", sparse.params);
+        assert!((sparse.params[1] + 3.0).abs() < 0.3, "{:?}", sparse.params);
+        for (a, b) in dense.params.iter().zip(&sparse.params) {
+            assert!(
+                (a - b).abs() < 0.3,
+                "dense {:?} sparse {:?}",
+                dense.params,
+                sparse.params
+            );
+        }
+    }
+
+    #[test]
+    fn random_sampling_is_repeatable_and_recovers_the_translation() {
+        let a = sampled_translation(Sampling::Random {
+            fraction: 0.25,
+            seed: 7,
+        });
+        let b = sampled_translation(Sampling::Random {
+            fraction: 0.25,
+            seed: 7,
+        });
+        assert_eq!(a.params, b.params, "same seed must give the same result");
+        assert!((a.params[0] - 3.0).abs() < 0.5, "{:?}", a.params);
+        assert!((a.params[1] + 3.0).abs() < 0.5, "{:?}", a.params);
+    }
+
+    #[test]
+    fn selected_voxels_keeps_the_expected_share() {
+        let dense = selected_voxels(&[10, 10], Sampling::Dense);
+        assert!(dense.iter().all(|&k| k));
+        let reg = selected_voxels(&[10, 10], Sampling::Regular { step: 3 });
+        // Indices 0, 3, 6, 9 along each axis: 4 x 4 = 16 voxels.
+        assert_eq!(reg.iter().filter(|&&k| k).count(), 16);
+        let rnd = selected_voxels(
+            &[100, 100],
+            Sampling::Random {
+                fraction: 0.2,
+                seed: 1,
+            },
+        );
+        let share = rnd.iter().filter(|&&k| k).count() as f64 / 10_000.0;
+        assert!((share - 0.2).abs() < 0.02, "share {share}");
+    }
+
+    #[test]
+    fn invalid_sampling_is_rejected() {
+        let img = blob(&[20, 20], &[10.0, 10.0], 3.0);
+        for sampling in [
+            Sampling::Regular { step: 0 },
+            Sampling::Random {
+                fraction: 0.0,
+                seed: 0,
+            },
+            Sampling::Random {
+                fraction: 1.5,
+                seed: 0,
+            },
+            Sampling::Random {
+                fraction: f64::NAN,
+                seed: 0,
+            },
+        ] {
+            let opts = RegistrationOptions {
+                sampling,
+                ..Default::default()
+            };
+            assert!(register(&img, &img, &opts).is_err(), "{sampling:?}");
+        }
     }
 
     #[test]

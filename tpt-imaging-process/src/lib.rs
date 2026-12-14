@@ -56,7 +56,8 @@ pub use phantom_pair::{deformed_pair, rigid_pair};
 pub use rank::median_filter;
 pub use region::{confidence_connected, connected_threshold};
 pub use register::{
-    apply_registration, register, Metric, Registration, RegistrationOptions, TransformKind,
+    apply_registration, register, Metric, Registration, RegistrationOptions, Sampling,
+    TransformKind,
 };
 pub use shape::pad;
 pub use tissue::{classify_tissue, TissueOptions, TissueResult};
