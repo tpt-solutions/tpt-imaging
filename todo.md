@@ -68,7 +68,7 @@ Rules for every task: no FFI, no Apache-only / copyleft dependencies, `cargo den
 
 ### Test data and validation policy
 - [ ] Create synthetic phantom generators (spheres, cubes, Shepp-Logan, tori for topology tests)
-- [ ] Audit licenses of candidate public sample DICOM/NIfTI data; keep only CC0/public-domain/permissive items
+- [~] Audit licenses of candidate public sample DICOM/NIfTI data; keep only CC0/public-domain/permissive items. Audit run 2026-12-15 (`docs/test-data-audit.md`): nothing pinned. pydicom-data, nibabel test data, NIfTI-1 samples and ANTs templates are blocked (no data licence stated, or PDDL-1.0). Still open: one OpenNeuro CC0 dataset to check, and whether PDDL-1.0 joins the allowed list (needs maintainer decision).
 - [ ] Audit MNI152 license terms; decide whether it may be bundled, downloaded on demand, or user-supplied
 - [ ] Audit Desikan-Killiany atlas / label data license; keep out of repo unless clearly permitted
 - [ ] Define how ITK/FreeSurfer/ANTs reference outputs are compared (external, not redistributed)
