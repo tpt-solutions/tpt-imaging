@@ -1,0 +1,8 @@
+[book]
+title = "tpt-imaging guide"
+authors = ["TPT Solutions"]
+language = "en"
+src = "src"
+
+[build]
+build-dir = "book"

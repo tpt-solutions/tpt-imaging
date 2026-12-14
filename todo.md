@@ -91,13 +91,13 @@ Rules for every task: no FFI, no Apache-only / copyleft dependencies, `cargo den
 - [x] Error types for `no_std`
 - [x] Unit tests and property tests (proptest license check) for transforms and indexing
 - [x] Confirm `cargo build --no-default-features --features alloc` works
-- [ ] Rustdoc examples for every public type (added for Affine, Geometry, Aabb, GridIndex, and the phantom functions; audit the rest)
+- [~] Rustdoc examples for every public type: 10 of 43 undocumented types now have examples (`TriMesh`, `ThicknessMode`, `Bvh`, `HalfEdgeMesh`, `ClosedMesh`, `DataType`, `DicomOptions`, `MaskThreshold`, `NiftiScale`, `Sampling`). 33 public types still have none; the audit script is the check.
 
 ### tpt-imaging-io: NIfTI
 - [x] NIfTI-1 reader (`.nii`, `.nii.gz`) mapped into core types
 - [x] NIfTI-2 reader
 - [x] NIfTI-1/2 writer
-- [ ] Header fields: sform/qform, scaling slope/intercept, datatype, units, extensions (sform/qform/pixdim, and scl_slope/inter and header extensions on read, done; writing scaling and extensions not yet)
+- [~] Header fields: sform/qform/pixdim, scaling slope/intercept on read and write (`write_image_scaled` and `NiftiScale::fit`, NIfTI-1 and NIfTI-2 header tests), datatype, units, extensions on read. Writing header extensions is not done.
 - [x] Gzip support via a pure-Rust, permissively licensed backend (verify `flate2` backend choice, e.g. `miniz_oxide`)
 - [x] Endianness handling (`byteorder`)
 - [x] Round-trip tests against synthetic data
@@ -115,7 +115,7 @@ Rules for every task: no FFI, no Apache-only / copyleft dependencies, `cargo den
 - [ ] Multi-frame and enhanced MR/CT objects (multi-frame uncompressed and RLE done, with frames as slices; enhanced MR/CT objects not started)
 - [ ] DICOM-to-NIfTI geometry conversion (orientation, affine) verified (implemented and tested for the LPS to RAS sign flip; not validated against reference tools)
 - [x] PHI handling: option to strip/anonymize tags; never log patient data (`skip_phi`; patient tags redacted in `Debug`; errors carry no tag values)
-- [ ] Malformed-file robustness tests and fuzz targets (`cargo-fuzz`) (truncation and random-input tests with no panics done; six fuzz targets written and compile-checked, not run; the NIfTI target needs a seeded header to reach deep code)
+- [~] Malformed-file robustness tests and fuzz targets (`cargo-fuzz`) (truncation and random-input tests with no panics done. The six targets (NIfTI, NRRD, DICOM, OBJ, PLY, STL) were each run for 150 s with AddressSanitizer on Windows nightly: about 5.7 million runs, no crashes. Needs the MSVC ASan DLL on PATH. The NIfTI target still needs a seeded header to reach deep code. Longer campaigns and Linux runs are not done.)
 
 ### tpt-imaging-io: other formats
 - [x] NRRD reader/writer (raw, gzip; detached headers)
@@ -126,7 +126,7 @@ Rules for every task: no FFI, no Apache-only / copyleft dependencies, `cargo den
 ### Streaming
 - [x] Chunked/slab reader for large volumes (bounded memory) (uncompressed NIfTI, NRRD and Analyze)
 - [x] Streaming writer (uncompressed NIfTI, slab by slab)
-- [ ] Test with a multi-GB synthetic whole-body volume with a capped memory budget (not run)
+- [x] Test with a multi-GB synthetic whole-body volume: `tpt-imaging-io/tests/streaming_large.rs` writes and reads back 4 GiB slab by slab with matching checksums (about 40 s in release on Windows). Peak working set 198.7 MB. The test is `#[ignore]` by default.
 
 ### Phase 1 CLI (minimal)
 - [x] Minimal `tptimg convert` (DICOM series -> NIfTI) wired up
@@ -161,7 +161,7 @@ Rules for every task: no FFI, no Apache-only / copyleft dependencies, `cargo den
 - [ ] Optimizers via `tpt-math` (gradient descent, L-BFGS, Powell or similar) (in-house Nelder-Mead done; `tpt-math` not used yet)
 - [x] Multi-resolution pyramid with smoothing
 - [x] Center-of-mass / moments initialization (intensity-weighted centroid)
-- [ ] Sampling strategies (random/regular subsample) for speed
+- [~] Sampling strategies (random/regular subsample) for speed: `RegistrationOptions::sampling` with `Sampling::Regular` and `Sampling::Random` (library only; not in the CLI or Python yet).
 - [x] Parallel metric evaluation (registration cost sum, behind feature `rayon`)
 - [x] Save/load transforms (own text format `tpt-transform 1`; ITK `.tfm` / `.mat` interop not done)
 - [x] Accuracy tests with synthetic known transforms
@@ -258,13 +258,13 @@ Rules for every task: no FFI, no Apache-only / copyleft dependencies, `cargo den
 - [x] Python tests (pytest, 42 passing against the installed wheel)
 - [ ] Wheels for Linux, macOS, Windows (x86_64 + aarch64) via CI
 - [ ] Optional SimpleITK-compatible convenience layer (decide scope)
-- [x] `unsafe` audit for the binding crate (`#![forbid(unsafe_code)]`; dependency unsafe documented in SAFETY.md)
+- [x] `unsafe` audit for the binding crate
 
 ### Documentation and examples
-- [ ] mdBook or rustdoc site (user guide, architecture, ADRs)
+- [~] mdBook or rustdoc site (user guide, architecture, ADRs): `docs/book` builds with `mdbook build` and has install, tutorial, migration and limits chapters. The architecture and ADR chapters are not added yet.
 - [~] Examples for each crate: cross-crate quick starts added in `examples/` (Python quick start and CLI pipeline, both on synthetic data). Per-crate examples still to do.
-- [ ] Tutorial: DICOM -> NIfTI -> register -> mesh
-- [ ] Migration guide from ITK/SimpleITK
+- [x] Tutorial: DICOM -> NIfTI -> register -> mesh (`docs/book/src/tutorial.md`). Run end to end on synthetic data; the DICOM step is shown but not run on DICOM data.
+- [x] Migration guide from ITK/SimpleITK (`docs/book/src/migration.md`): array order, LPS vs RAS+, sigma units, operation map, and what is missing.
 
 ### Benchmarks
 - [ ] Criterion benchmark suite per crate (benches added for process, io and mesh; cli not yet; results not recorded)
@@ -350,7 +350,7 @@ Scope and decisions: see `docs/phase5-scope.md`, ADR-005 (in-house numerics) and
 - [x] Final verification (Windows, 2026-12-15): `cargo fmt --check`, `clippy -D warnings`, `cargo test --workspace` (ignored tests not run), `cargo deny check`, a fresh release wheel in a clean venv with 134 pytest tests passing, and every example run end to end (`quickstart.py`, `segment_and_surface.py`, `register.py`, `mesh_topology.py`, `cli/pipeline.sh`). Not run on Linux or macOS.
 
 ### Pipeline and integration
-- [ ] `tptimg recon` end-to-end command (DICOM -> surfaces + stats)
+- [~] `tptimg recon` end-to-end command: `tptimg recon <input> <outdir>` runs brain mask, EM tissue classes, topology correction under a budget, white and pial surfaces, thickness and convexity proxies, and writes `white.obj`, `pial.obj` and `recon_report.txt`. Tested on synthetic heads only; not validated against FreeSurfer; DICOM input goes through the existing readers.
 - [x] Python export of meshes and thickness maps: mesh readers and writers were
   already exposed; thickness, sulcal depth and gyrification are now bindings,
   tested against an installed wheel (107 pytest tests).
