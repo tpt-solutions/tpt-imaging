@@ -433,6 +433,95 @@ mod oracle_tests {
         roots.len()
     }
 
+    /// Whether the trilinear interpolant stays non-negative along the straight segment from
+    /// corner `p` to its opposite corner `p ^ 7`.
+    fn diagonal_stays_positive(t: &Trilinear, p: usize) -> bool {
+        let c = [(p & 1) as f64, ((p >> 1) & 1) as f64, ((p >> 2) & 1) as f64];
+        let d = [1.0 - 2.0 * c[0], 1.0 - 2.0 * c[1], 1.0 - 2.0 * c[2]];
+        (0..=400u32).all(|k| {
+            let s = f64::from(k) / 400.0;
+            t.eval([c[0] + s * d[0], c[1] + s * d[1], c[2] + s * d[2]]) >= 0.0
+        })
+    }
+
+    /// Candidate rule: the face prediction, plus a merge of each positive body-diagonal pair
+    /// whose segment stays non-negative.
+    fn predict_with_diagonals(v: &[f64; 8]) -> usize {
+        let t = Trilinear::new(*v);
+        let mut parent = [0usize, 1, 2, 3, 4, 5, 6, 7];
+        for face in FACES {
+            let f = [v[face[0]], v[face[1]], v[face[2]], v[face[3]]];
+            let positive: Vec<usize> = face.iter().copied().filter(|&c| v[c] >= 0.0).collect();
+            match resolve_face(f) {
+                None => {
+                    for w in positive.windows(2) {
+                        let (a, b) = (find(&mut parent, w[0]), find(&mut parent, w[1]));
+                        parent[a] = b;
+                    }
+                }
+                Some(FaceJoin::Positive) => {
+                    let (a, b) = (
+                        find(&mut parent, positive[0]),
+                        find(&mut parent, positive[1]),
+                    );
+                    parent[a] = b;
+                }
+                Some(FaceJoin::Negative) => {}
+            }
+        }
+        for p in 0..4 {
+            let q = p ^ 7;
+            if v[p] >= 0.0 && v[q] >= 0.0 {
+                let (a, b) = (find(&mut parent, p), find(&mut parent, q));
+                if a != b && diagonal_stays_positive(&t, p) {
+                    parent[a] = b;
+                }
+            }
+        }
+        let mut roots: Vec<usize> = (0..8)
+            .filter(|&c| v[c] >= 0.0)
+            .map(|c| find(&mut parent, c))
+            .collect();
+        roots.sort_unstable();
+        roots.dedup();
+        roots.len()
+    }
+
+    #[test]
+    fn diagonal_candidate_rule_against_oracle() {
+        let mut state = 0xD1A6_0057_1CE5_u64;
+        let (mut compared, mut mismatches) = (0usize, Vec::new());
+        for mask in 0..256usize {
+            for _ in 0..SAMPLES {
+                let mut v = [0.0f64; 8];
+                for (i, vi) in v.iter_mut().enumerate() {
+                    let mag = 0.05 + 0.95 * lcg(&mut state);
+                    *vi = if mask >> i & 1 == 1 { mag } else { -mag };
+                }
+                if interior_saddles(v).iter().any(|s| s.value.abs() < 0.02)
+                    || FACES
+                        .iter()
+                        .any(|&face| face_saddle(&v, face).is_some_and(|s| s.abs() < 0.02))
+                {
+                    continue;
+                }
+                compared += 1;
+                let oracle = positive_components(&Trilinear::new(v));
+                let predicted = predict_with_diagonals(&v);
+                if oracle != predicted {
+                    mismatches.push((mask, oracle, predicted));
+                }
+            }
+        }
+        assert!(compared > 10_000, "only {compared} samples compared");
+        assert!(
+            mismatches.is_empty(),
+            "{} of {compared} mismatches, first few (mask, oracle, predicted): {:?}",
+            mismatches.len(),
+            &mismatches[..mismatches.len().min(8)]
+        );
+    }
+
     #[test]
     fn face_rule_predicts_count_without_interior_saddles() {
         let mut state = 0x005E_ED0F_FACE_u64;
