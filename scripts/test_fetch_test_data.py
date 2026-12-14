@@ -86,5 +86,53 @@ class FetchTestDataTests(unittest.TestCase):
             ftd.check_entry(entry)
 
 
+class ImportLocalTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        self.src = self.root / "mine.nii.gz"
+        self.src.write_bytes(b"user data\n" * 50)
+        self.dest = self.root / "test-data"
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def test_copies_file_and_records_checksum(self) -> None:
+        record = ftd.import_local(self.src, self.dest)
+        copied = self.dest / "user" / "mine.nii.gz"
+        self.assertEqual(copied.read_bytes(), self.src.read_bytes())
+        self.assertEqual(record["sha256"], hashlib.sha256(self.src.read_bytes()).hexdigest())
+        index = json.loads((self.dest / "user" / "index.json").read_text(encoding="utf-8"))
+        self.assertEqual(index, [record])
+
+    def test_index_keeps_earlier_imports(self) -> None:
+        ftd.import_local(self.src, self.dest, "first.nii.gz")
+        ftd.import_local(self.src, self.dest, "second.nii.gz")
+        index = json.loads((self.dest / "user" / "index.json").read_text(encoding="utf-8"))
+        self.assertEqual({item["name"] for item in index}, {"first.nii.gz", "second.nii.gz"})
+
+    def test_index_records_no_source_path(self) -> None:
+        ftd.import_local(self.src, self.dest)
+        text = (self.dest / "user" / "index.json").read_text(encoding="utf-8")
+        self.assertNotIn(str(self.root), text)
+        self.assertNotIn("mine.nii.gz", text.replace('"name": "mine.nii.gz"', ""))
+
+    def test_existing_name_is_not_overwritten(self) -> None:
+        ftd.import_local(self.src, self.dest)
+        with self.assertRaisesRegex(ftd.FetchError, "already exists"):
+            ftd.import_local(self.src, self.dest)
+
+    def test_names_with_separators_are_rejected(self) -> None:
+        for bad in ("../escape.nii", "sub/dir.nii", "..", ""):
+            with self.subTest(name=bad):
+                with self.assertRaisesRegex(ftd.FetchError, "invalid name|already exists|not a file"):
+                    ftd.import_local(self.src, self.dest, bad)
+        self.assertFalse((self.root / "escape.nii").exists())
+
+    def test_missing_source_is_rejected(self) -> None:
+        with self.assertRaisesRegex(ftd.FetchError, "not a file"):
+            ftd.import_local(self.root / "absent.nii", self.dest)
+
+
 if __name__ == "__main__":
     unittest.main()

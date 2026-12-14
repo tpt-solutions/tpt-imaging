@@ -28,6 +28,7 @@ import argparse
 import hashlib
 import json
 import os
+import shutil
 import sys
 import urllib.request
 from pathlib import Path
@@ -126,6 +127,36 @@ def verify(entry: dict[str, Any], dest: Path) -> bool:
     return target.exists() and sha256_of(target) == entry["sha256"].lower()
 
 
+USER_DIR = "user"
+USER_INDEX = "index.json"
+
+
+def import_local(src: Path, dest: Path, name: str | None = None) -> dict[str, Any]:
+    """Copy a user's own file into ``dest/user/`` and record its SHA-256.
+
+    Imported files are not part of the shipped manifest and are never committed.
+    The index records the name, size and SHA-256 only, not the original path, so a
+    later run can confirm that the same bytes were used.
+    """
+    if not src.is_file():
+        raise FetchError(f"not a file: {src}")
+    name = src.name if name is None else name
+    if name in {"", ".", ".."} or "/" in name or "\\" in name:
+        raise FetchError(f"invalid name {name!r}: use a plain file name")
+    user_dir = dest / USER_DIR
+    user_dir.mkdir(parents=True, exist_ok=True)
+    target = user_dir / name
+    if target.exists():
+        raise FetchError(f"{target} already exists; choose another --as name")
+    shutil.copyfile(src, target)
+    record = {"name": name, "sha256": sha256_of(target), "bytes": target.stat().st_size}
+    index_path = user_dir / USER_INDEX
+    index = json.loads(index_path.read_text(encoding="utf-8")) if index_path.exists() else []
+    index = [item for item in index if item["name"] != name] + [record]
+    index_path.write_text(json.dumps(index, indent=2) + "\n", encoding="utf-8")
+    return record
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST)
@@ -135,6 +166,10 @@ def main(argv: list[str] | None = None) -> int:
         p = sub.add_parser(name)
         p.add_argument("name")
         p.add_argument("--dest", type=Path, default=DEFAULT_DEST)
+    imp = sub.add_parser("import", help="copy your own file into test-data/user/ and record its checksum")
+    imp.add_argument("src", type=Path, help="file to import")
+    imp.add_argument("--as", dest="as_name", help="name to store it under (default: the file name)")
+    imp.add_argument("--dest", type=Path, default=DEFAULT_DEST)
     args = parser.parse_args(argv)
 
     try:
@@ -150,6 +185,10 @@ def main(argv: list[str] | None = None) -> int:
                 except FetchError as err:
                     state = f"blocked ({err})"
                 print(f"{entry['name']}: {entry.get('description', '')} [{state}]")
+            return 0
+        if args.command == "import":
+            record = import_local(args.src, args.dest, args.as_name)
+            print(f"imported: {args.dest / USER_DIR / record['name']} (sha256 {record['sha256']})")
             return 0
         entry = find_entry(manifest, args.name)
         if args.command == "fetch":
