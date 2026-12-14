@@ -36,3 +36,11 @@ no licence for its data files or carries a licence outside the allowed list.
   SHA-256, then pin it.
 - Decide whether PDDL-1.0 joins the allowed list.
 - Synthetic data remains the default for tests and examples, so nothing is blocked.
+
+## Decision (2026-12-15)
+
+Examples and tests use synthetic data by default. Users may bring their own
+images with `scripts/fetch_test_data.py import`, which records a checksum in the
+git-ignored `test-data/user/`. The shipped manifest stays empty unless a
+licence-reviewed dataset is approved later. PDDL-1.0 is not added to the allowed
+list.

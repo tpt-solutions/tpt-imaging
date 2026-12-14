@@ -333,7 +333,8 @@ Scope and decisions: see `docs/phase5-scope.md`, ADR-005 (in-house numerics) and
 - [x] Test-data download script with checksums and licence gate (see the test-data task under "Test data and validation policy")
 - [x] Examples directory: `examples/python/quickstart.py` and `examples/cli/pipeline.sh`, both offline on synthetic data
 - [x] README: corrected the DICOM and Python status lines and added a quick start (commands checked against the source)
-- [ ] Licence-reviewed sample data: pick candidates (CC0 or public-domain only), record licence and SHA-256, pin them in `scripts/test_data_manifest.json`. Blocked on the licence audit tasks under "Test data and validation policy".
+- [x] Decided 2026-12-15: examples and tests default to synthetic data. Users bring their own images with `scripts/fetch_test_data.py import` (copies to git-ignored `test-data/user/`, records SHA-256, privacy note in `docs/test-data.md`). The shipped manifest stays empty unless a licence-reviewed dataset is later approved.
+- [x] `examples/python/quickstart.py --input` and `examples/cli/pipeline.sh` accept user images (both verified on an imported copy).
 - [ ] `tptimg doctor`: preflight report for an input (format, shape, spacing, orientation, value range, empty or constant volumes) before a long run
 - [ ] Topology report: one-page summary for a mesh (genus, manifold and closed checks, component count, thickness and sulcal statistics) to make comparison with FreeSurfer outputs easier
 - [ ] Wheels and CI for Linux and macOS, so the Python examples run on other platforms (only the Windows wheel is verified today)
