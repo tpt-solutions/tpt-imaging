@@ -8,6 +8,7 @@ downloaded first.
 | [`python/quickstart.py`](python/quickstart.py) | Write, read, smooth, Otsu threshold, surface extraction and OBJ output in Python, on a synthetic head | `python examples/python/quickstart.py` |
 | [`python/segment_and_surface.py`](python/segment_and_surface.py) | Segment a synthetic head, extract white and pial surfaces, and check Dice and thickness against the true labels | `python examples/python/segment_and_surface.py` |
 | [`python/register.py`](python/register.py) | Undo a known rigid motion with `register`, and recover its parameters | `python examples/python/register.py` (about two minutes) |
+| [`python/mesh_topology.py`](python/mesh_topology.py) | Surface area, closedness, Euler characteristic, convexity proxies, OBJ round trip and shell thickness, on synthetic spheres with analytic answers | `python examples/python/mesh_topology.py` |
 | [`cli/pipeline.sh`](cli/pipeline.sh) | The same steps with the `tptimg` command-line tool, starting from `tptimg phantom head` | `sh examples/cli/pipeline.sh` |
 
 The synthetic data behind these examples, including what it cannot show, is described

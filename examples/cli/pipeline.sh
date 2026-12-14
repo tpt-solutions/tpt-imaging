@@ -48,13 +48,19 @@ fi
 echo "1. Header"
 tptimg info "$INPUT"
 
-echo "2. Smooth (Gaussian, sigma 1 voxel)"
+echo "2. Preflight check"
+tptimg doctor "$INPUT"
+
+echo "3. Smooth (Gaussian, sigma 1 voxel)"
 tptimg filter "$INPUT" "$OUT/smooth.nii.gz" --gaussian 1.0
 
-echo "3. Threshold with Otsu's method"
+echo "4. Threshold with Otsu's method"
 tptimg threshold "$OUT/smooth.nii.gz" "$OUT/mask.nii.gz" --otsu
 
-echo "4. Surface at level $ISO"
+echo "5. Surface at level $ISO"
 tptimg mesh extract --iso "$ISO" "$OUT/smooth.nii.gz" "$OUT/surface.obj"
+
+echo "6. Topology report for the surface"
+tptimg mesh report "$OUT/surface.obj"
 
 echo "Done. Outputs are in $OUT"
