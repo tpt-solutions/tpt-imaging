@@ -9,6 +9,7 @@ mod commands;
 mod error;
 mod generated;
 mod output;
+mod recon;
 
 use std::process::ExitCode;
 

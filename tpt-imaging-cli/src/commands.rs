@@ -19,13 +19,27 @@ use crate::cli::{
     Xform,
 };
 use crate::error::{on_compute, on_read, on_write, Failure};
-use crate::output::{Progress, Ui};
+use crate::output::{say, Progress, Ui};
 
 /// Runs the selected command.
 pub fn run(command: Command, ui: Ui) -> Result<(), Failure> {
     match command {
         Command::Info { input } => info(&input),
         Command::Doctor { input, strict } => doctor(&input, strict),
+        Command::Recon {
+            input,
+            outdir,
+            no_bias,
+            topology_budget,
+        } => crate::recon::run(
+            &input,
+            &outdir,
+            &crate::recon::ReconOptions {
+                no_bias,
+                topology_budget,
+            },
+            ui,
+        ),
         Command::Convert {
             input,
             output,
@@ -92,20 +106,20 @@ fn emit_warnings(ui: Ui, progress: &mut Progress, warnings: &[impl Display]) {
 
 fn info(input: &Path) -> Result<(), Failure> {
     let info = inspect(input).map_err(on_read)?;
-    println!("file:        {}", input.display());
-    println!(
+    say!("file:        {}", input.display());
+    say!(
         "format:      {}{}",
         info.format,
         if info.gzip { " (gzip)" } else { "" }
     );
-    println!("shape:       {:?}", info.shape);
-    println!("datatype:    {:?}", info.datatype);
-    println!("spacing:     {:?}", info.geometry.spacing());
-    println!("origin:      {:?}", info.geometry.origin());
+    say!("shape:       {:?}", info.shape);
+    say!("datatype:    {:?}", info.datatype);
+    say!("spacing:     {:?}", info.geometry.spacing());
+    say!("origin:      {:?}", info.geometry.origin());
     let orientation = orientation_code(&info.geometry).unwrap_or_else(|_| "n/a".into());
-    println!("orientation: {orientation}");
+    say!("orientation: {orientation}");
     if !info.description.is_empty() {
-        println!("description: {}", info.description);
+        say!("description: {}", info.description);
     }
     Ok(())
 }
@@ -119,19 +133,19 @@ fn doctor(input: &Path, strict: bool) -> Result<(), Failure> {
     let img = read_image::<f64>(input).map_err(on_read)?;
     let mut problems: Vec<String> = Vec::new();
 
-    println!("file:        {}", input.display());
-    println!(
+    say!("file:        {}", input.display());
+    say!(
         "format:      {}{}",
         info.format,
         if info.gzip { " (gzip)" } else { "" }
     );
-    println!("shape:       {:?}", img.shape());
-    println!("datatype:    {:?}", info.datatype);
-    println!("spacing:     {:?}", img.geometry().spacing());
+    say!("shape:       {:?}", img.shape());
+    say!("datatype:    {:?}", info.datatype);
+    say!("spacing:     {:?}", img.geometry().spacing());
     match orientation_code(img.geometry()) {
-        Ok(code) => println!("orientation: {code}"),
+        Ok(code) => say!("orientation: {code}"),
         Err(e) => {
-            println!("orientation: unknown");
+            say!("orientation: unknown");
             problems.push(format!("orientation could not be determined: {e}"));
         }
     }
@@ -175,7 +189,7 @@ fn doctor(input: &Path, strict: bool) -> Result<(), Failure> {
         let max = finite.iter().copied().fold(f64::NEG_INFINITY, f64::max);
         let mean = finite.iter().sum::<f64>() / n;
         let std = (finite.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / n).sqrt();
-        println!("values:      min {min} max {max} mean {mean:.3} std {std:.3}");
+        say!("values:      min {min} max {max} mean {mean:.3} std {std:.3}");
         if max == min {
             if min == 0.0 {
                 problems.push("volume is empty (every voxel is 0)".into());
@@ -186,12 +200,12 @@ fn doctor(input: &Path, strict: bool) -> Result<(), Failure> {
     }
 
     if problems.is_empty() {
-        println!("result:      no problems found");
+        say!("result:      no problems found");
     } else {
         for p in &problems {
-            println!("problem:     {p}");
+            say!("problem:     {p}");
         }
-        println!("result:      {} problem(s) found", problems.len());
+        say!("result:      {} problem(s) found", problems.len());
     }
     if strict && !problems.is_empty() {
         return Err(Failure::Input(format!(
@@ -420,8 +434,8 @@ fn register_cmd(
     };
     progress.phase("registering");
     let reg = process::register(&f, &m, &options).map_err(on_compute)?;
-    println!("parameters: {:?}", reg.params);
-    println!("cost:       {:.6}", reg.cost);
+    say!("parameters: {:?}", reg.params);
+    say!("cost:       {:.6}", reg.cost);
     ui.info(format!("metric evaluations: {}", reg.evaluations));
     progress.phase("resampling moving image");
     let aligned = process::apply_registration(
@@ -531,37 +545,37 @@ fn mesh_report(input: &Path) -> Result<(), Failure> {
         Err(e) => format!("n/a ({e})"),
     };
 
-    println!("file:          {}", input.display());
-    println!("vertices:      {}", t.vertices);
-    println!("faces:         {}", t.faces);
-    println!("edges:         {}", t.edges);
-    println!("components:    {}", t.components);
-    println!(
+    say!("file:          {}", input.display());
+    say!("vertices:      {}", t.vertices);
+    say!("faces:         {}", t.faces);
+    say!("edges:         {}", t.edges);
+    say!("components:    {}", t.components);
+    say!(
         "closed:        {} ({} boundary edges)",
         yes_no(closed),
         t.boundary_edges
     );
-    println!(
+    say!(
         "manifold:      {} ({} non-manifold edges, {} non-manifold vertices)",
         yes_no(manifold),
         defects.non_manifold_edges.len(),
         defects.non_manifold_vertices.len()
     );
-    println!(
+    say!(
         "orientable:    {} ({} inconsistent edges)",
         yes_no(orientable),
         defects.inconsistent_edges.len()
     );
-    println!("self-crossing: {crossings} face pair(s)");
-    println!("euler:         {}", t.euler);
-    println!("genus:         {genus}");
-    println!("area:          {:.4}", surface.area());
-    println!(
+    say!("self-crossing: {crossings} face pair(s)");
+    say!("euler:         {}", t.euler);
+    say!("genus:         {genus}");
+    say!("area:          {:.4}", surface.area());
+    say!(
         "volume:        {:.4} (negative means inward-facing normals)",
         surface.signed_volume()
     );
-    println!("gyrification:  {gyri} (convex hull proxy; convex surface gives 1)");
-    println!("max sulcal:    {max_depth} (distance to the convex hull)");
+    say!("gyrification:  {gyri} (convex hull proxy; convex surface gives 1)");
+    say!("max sulcal:    {max_depth} (distance to the convex hull)");
     Ok(())
 }
 

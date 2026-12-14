@@ -3,6 +3,19 @@
 use std::fmt::Display;
 use std::io::{IsTerminal, Write};
 
+/// Writes one line to stdout. A failed write, such as a closed pipe, becomes an
+/// output error instead of a panic.
+macro_rules! say {
+    ($($arg:tt)*) => {
+        ::std::io::Write::write_fmt(
+            &mut ::std::io::stdout(),
+            format_args!("{}\n", format_args!($($arg)*)),
+        )
+        .map_err(|e| $crate::error::Failure::Output(format!("cannot write to stdout: {e}")))?
+    };
+}
+pub(crate) use say;
+
 /// Width of the progress bar, in characters.
 const BAR_WIDTH: usize = 20;
 

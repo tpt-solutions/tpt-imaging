@@ -745,3 +745,51 @@ fn mesh_report_rejects_an_unknown_extension() {
     assert_eq!(out.status.code(), Some(2));
     cleanup(&dir);
 }
+
+#[test]
+fn recon_writes_surfaces_and_a_report_for_a_head_phantom() {
+    let dir = temp_dir("recon");
+    let head = dir.join("head.nii");
+    let out = dir.join("out");
+    let made = tptimg(&[
+        "phantom",
+        "head",
+        head.to_str().unwrap(),
+        "--shape",
+        "40,40,40",
+    ]);
+    assert!(made.status.success());
+    let run = tptimg(&[
+        "recon",
+        "--no-bias",
+        head.to_str().unwrap(),
+        out.to_str().unwrap(),
+    ]);
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let report = std::fs::read_to_string(out.join("recon_report.txt")).unwrap();
+    assert!(report.contains("white_closed: true"), "{report}");
+    assert!(report.contains("white_genus: 0"), "{report}");
+    assert!(report.contains("pial_genus: 0"), "{report}");
+    assert!(report.contains("thickness_mean_mm:"), "{report}");
+    assert!(out.join("white.obj").exists() && out.join("pial.obj").exists());
+    cleanup(&dir);
+}
+
+#[test]
+fn recon_rejects_a_2d_input() {
+    let dir = temp_dir("recon-2d");
+    let path = dir.join("slice.nii");
+    let img = Image::<f32>::new(&[8, 8], 1.0).unwrap();
+    write_image(&path, &img, DataType::F32).unwrap();
+    let out = tptimg(&[
+        "recon",
+        path.to_str().unwrap(),
+        dir.join("o").to_str().unwrap(),
+    ]);
+    assert_eq!(out.status.code(), Some(2));
+    cleanup(&dir);
+}

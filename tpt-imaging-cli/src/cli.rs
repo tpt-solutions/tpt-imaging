@@ -157,6 +157,21 @@ pub enum Command {
         #[command(subcommand)]
         command: PhantomCommand,
     },
+    /// Cortical surface pipeline: brain mask, tissue classes, white and pial surfaces,
+    /// thickness and convexity proxies, written to a folder.
+    Recon {
+        /// Input: a 3-D image, a DICOM file, or a DICOM series directory.
+        input: PathBuf,
+        /// Output folder for white.obj, pial.obj and recon_report.txt. Created if missing.
+        outdir: PathBuf,
+        /// Skip the N4 bias-field correction before tissue classification.
+        #[arg(long)]
+        no_bias: bool,
+        /// Voxels the topology correction may change in each mask. Default: 5 per cent
+        /// of the white-matter voxels, at least 1000.
+        #[arg(long)]
+        topology_budget: Option<usize>,
+    },
     /// Print a shell completion script to stdout.
     Completions {
         /// Shell to generate the script for.
