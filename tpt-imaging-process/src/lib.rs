@@ -27,6 +27,7 @@ mod morph;
 mod nlm;
 mod normalize;
 mod overlap;
+mod phantom_pair;
 mod rank;
 mod region;
 mod register;
@@ -51,6 +52,7 @@ pub use morph::{close, dilate, erode, open};
 pub use nlm::non_local_means;
 pub use normalize::{histogram_match, wm_peak_match, PeakMatch};
 pub use overlap::{dice, dice_label};
+pub use phantom_pair::{deformed_pair, rigid_pair};
 pub use rank::median_filter;
 pub use region::{confidence_connected, connected_threshold};
 pub use register::{
