@@ -662,3 +662,44 @@ fn phantom_pair_rejects_options_from_the_other_kind() {
     assert!(!moving.exists());
     cleanup(&dir);
 }
+
+#[test]
+fn doctor_reports_a_clean_image_and_strict_passes() {
+    let dir = temp_dir("doctor-clean");
+    let path = dir.join("sphere.nii");
+    write_phantom(&path);
+    let out = tptimg(&["doctor", path.to_str().unwrap()]);
+    assert!(out.status.success());
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains("result:      no problems found"), "{text}");
+    let strict = tptimg(&["doctor", "--strict", path.to_str().unwrap()]);
+    assert!(strict.status.success());
+    cleanup(&dir);
+}
+
+#[test]
+fn doctor_flags_a_constant_volume_and_strict_exits_3() {
+    let dir = temp_dir("doctor-constant");
+    let path = dir.join("flat.nii");
+    let img = Image::<f32>::new(&[8, 8, 8], 5.0).unwrap();
+    write_image(&path, &img, DataType::F32).unwrap();
+    let report = tptimg(&["doctor", path.to_str().unwrap()]);
+    assert!(report.status.success(), "report-only mode must not fail");
+    let text = String::from_utf8_lossy(&report.stdout);
+    assert!(text.contains("problem:     constant volume"), "{text}");
+    let strict = tptimg(&["doctor", "--strict", path.to_str().unwrap()]);
+    assert_eq!(strict.status.code(), Some(3));
+    cleanup(&dir);
+}
+
+#[test]
+fn doctor_flags_an_empty_volume() {
+    let dir = temp_dir("doctor-empty");
+    let path = dir.join("zero.nii");
+    let img = Image::<f32>::new(&[8, 8, 8], 0.0).unwrap();
+    write_image(&path, &img, DataType::F32).unwrap();
+    let out = tptimg(&["doctor", path.to_str().unwrap()]);
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains("volume is empty"), "{text}");
+    cleanup(&dir);
+}

@@ -46,6 +46,14 @@ pub enum Command {
         /// Image to inspect (.nii, .nii.gz, .nrrd, .nhdr, .hdr).
         input: PathBuf,
     },
+    /// Check an image before a long run: shape, spacing, orientation and values.
+    Doctor {
+        /// Image to check.
+        input: PathBuf,
+        /// Exit with status 3 if any problem is found (default: report only).
+        #[arg(long)]
+        strict: bool,
+    },
     /// Convert between formats. The output extension selects the format.
     /// The input may be an image, a DICOM file, or a directory holding one DICOM series.
     Convert {

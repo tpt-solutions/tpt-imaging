@@ -25,6 +25,7 @@ use crate::output::{Progress, Ui};
 pub fn run(command: Command, ui: Ui) -> Result<(), Failure> {
     match command {
         Command::Info { input } => info(&input),
+        Command::Doctor { input, strict } => doctor(&input, strict),
         Command::Convert {
             input,
             output,
@@ -104,6 +105,99 @@ fn info(input: &Path) -> Result<(), Failure> {
     println!("orientation: {orientation}");
     if !info.description.is_empty() {
         println!("description: {}", info.description);
+    }
+    Ok(())
+}
+
+/// `tptimg doctor`: a preflight report on an image, before a long run.
+///
+/// The report goes to stdout so that `--quiet` does not hide it. Problems are listed
+/// as `problem:` lines. They do not change the exit status unless `--strict` is given.
+fn doctor(input: &Path, strict: bool) -> Result<(), Failure> {
+    let info = inspect(input).map_err(on_read)?;
+    let img = read_image::<f64>(input).map_err(on_read)?;
+    let mut problems: Vec<String> = Vec::new();
+
+    println!("file:        {}", input.display());
+    println!(
+        "format:      {}{}",
+        info.format,
+        if info.gzip { " (gzip)" } else { "" }
+    );
+    println!("shape:       {:?}", img.shape());
+    println!("datatype:    {:?}", info.datatype);
+    println!("spacing:     {:?}", img.geometry().spacing());
+    match orientation_code(img.geometry()) {
+        Ok(code) => println!("orientation: {code}"),
+        Err(e) => {
+            println!("orientation: unknown");
+            problems.push(format!("orientation could not be determined: {e}"));
+        }
+    }
+
+    if img.rank() != 3 {
+        problems.push(format!(
+            "image is {}-D; mesh extraction and most tools expect 3-D",
+            img.rank()
+        ));
+    }
+    let spacing = img.geometry().spacing();
+    if spacing.iter().any(|s| !s.is_finite() || *s <= 0.0) {
+        problems.push("spacing must be finite and positive on every axis".into());
+    } else {
+        let (lo, hi) = spacing
+            .iter()
+            .fold((f64::INFINITY, 0.0_f64), |(lo, hi), &s| {
+                (lo.min(s), hi.max(s))
+            });
+        if hi / lo > 4.0 {
+            problems.push(format!(
+                "strongly anisotropic spacing (ratio {:.1}); check the voxel sizes",
+                hi / lo
+            ));
+        }
+    }
+
+    let data = img.data();
+    let non_finite = data.iter().filter(|v| !v.is_finite()).count();
+    if non_finite > 0 {
+        problems.push(format!("{non_finite} voxel(s) are NaN or infinite"));
+    }
+    let finite: Vec<f64> = data.iter().copied().filter(|v| v.is_finite()).collect();
+    if data.is_empty() {
+        problems.push("image has no voxels".into());
+    } else if finite.is_empty() {
+        problems.push("no finite values".into());
+    } else {
+        let n = finite.len() as f64;
+        let min = finite.iter().copied().fold(f64::INFINITY, f64::min);
+        let max = finite.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        let mean = finite.iter().sum::<f64>() / n;
+        let std = (finite.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / n).sqrt();
+        println!("values:      min {min} max {max} mean {mean:.3} std {std:.3}");
+        if max == min {
+            if min == 0.0 {
+                problems.push("volume is empty (every voxel is 0)".into());
+            } else {
+                problems.push(format!("constant volume (every voxel is {min})"));
+            }
+        }
+    }
+
+    if problems.is_empty() {
+        println!("result:      no problems found");
+    } else {
+        for p in &problems {
+            println!("problem:     {p}");
+        }
+        println!("result:      {} problem(s) found", problems.len());
+    }
+    if strict && !problems.is_empty() {
+        return Err(Failure::Input(format!(
+            "{} problem(s) found in {}",
+            problems.len(),
+            input.display()
+        )));
     }
     Ok(())
 }
