@@ -43,6 +43,8 @@ mod io;
 mod isosurface;
 mod manifold;
 mod marching_cubes;
+#[allow(dead_code)] // Stage 1 of ADR-007's interior-test work; not yet used by the extractor.
+mod mc_decider;
 mod mc_table;
 mod repair;
 mod smooth;
