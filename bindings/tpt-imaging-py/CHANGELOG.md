@@ -8,6 +8,11 @@ All notable changes to `tpt-imaging-py` are documented here. The format follows
 
 ### Added
 
+- Synthetic data: `head(shape, *, ...)` returns a dict with `intensity`, `labels` and
+  `bias`. `deformed_pair(array, max_displacement, smoothness, seed=0)` and
+  `rigid_pair(array, translation=None, rotation=None)` return the warped `moving`
+  image and the true `truth` displacement per axis. `sphere`, `torus` and
+  `shepp_logan` return the shapes used in the tests. See `docs/synthetic-data.md`.
 - PyO3 crate scaffold building the `tpt_imaging` extension module with the
   `abi3-py39` stable ABI.
 - `core_version()` function returning the `tpt-imaging-core` version.

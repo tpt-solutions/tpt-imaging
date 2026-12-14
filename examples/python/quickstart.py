@@ -6,8 +6,9 @@ Runs offline. No downloads are needed.
     python examples/python/quickstart.py --input MY_IMAGE.nii.gz   # your own 3-D image
     python examples/python/quickstart.py --out DIR                 # choose the output folder
 
-Without --input it writes a noisy sphere as NIfTI, reads it back, smooths it,
-thresholds it with Otsu's method, and extracts the surface as an OBJ mesh. With
+Without --input it writes a synthetic head (from ``tpt_imaging.head``) as NIfTI,
+reads it back, smooths it, thresholds it with Otsu's method, and extracts the surface
+as an OBJ mesh. With
 --input it runs the same processing on your image. Output goes to
 ``test-data/examples/`` unless --out is given. That folder is git-ignored.
 
@@ -29,15 +30,10 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_OUT = REPO_ROOT / "test-data" / "examples"
 
 
-def make_phantom(n: int = 48, radius: float = 12.0, seed: int = 0) -> np.ndarray:
-    """A bright sphere on a dark background, with Gaussian noise."""
-    centre = (n - 1) / 2.0
-    x, y, z = np.meshgrid(*(np.arange(n, dtype=np.float64),) * 3, indexing="ij")
-    inside = (x - centre) ** 2 + (y - centre) ** 2 + (z - centre) ** 2 <= radius**2
-    rng = np.random.default_rng(seed)
-    clean = np.where(inside, 100.0, 20.0)
-    noisy = clean + rng.normal(0.0, 5.0, size=clean.shape)
-    return np.asfortranarray(noisy.astype(np.float32))
+def make_head(shape: tuple[int, int, int] = (64, 64, 64)) -> np.ndarray:
+    """A synthetic head with noise, as float32. See docs/synthetic-data.md for its limits."""
+    head = ti.head(shape, seed=1, noise_sigma=10.0)
+    return np.asfortranarray(head["intensity"])
 
 
 def main(argv: list[str]) -> int:
@@ -58,7 +54,7 @@ def main(argv: list[str]) -> int:
         print(f"read {args.input}: shape {array.shape}, spacing {tuple(meta['spacing'])}")
     else:
         # 1. Make data and write it as NIfTI with anisotropic spacing.
-        image = make_phantom()
+        image = make_head()
         spacing = (1.0, 1.0, 1.5)
         nifti = out / "phantom.nii.gz"
         ti.write(nifti, image, spacing=spacing)

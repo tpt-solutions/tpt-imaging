@@ -6,8 +6,10 @@ synthetic data generated in code, and real data is fetched on demand with
 
 ## What is available now
 
-- **Synthetic data:** every test in the workspace, and `examples/python/quickstart.py`,
-  which needs nothing downloaded.
+- **Synthetic data:** every test in the workspace, and the examples, which need
+  nothing downloaded. The built-in head phantom, with ground truth and known
+  deformations, is described in [synthetic-data.md](synthetic-data.md), including its
+  limits.
 - **Downloadable data:** none yet. `scripts/test_data_manifest.json` has no entries.
   An entry is added only after its licence has been checked at the source (see
   the audit tasks in `todo.md`).
@@ -44,7 +46,7 @@ Examples and tests use synthetic data by default. To use your own image:
 ```sh
 python scripts/fetch_test_data.py import path/to/scan.nii.gz --as scan.nii.gz
 python examples/python/quickstart.py --input test-data/user/scan.nii.gz
-sh examples/cli/pipeline.sh test-data/user/scan.nii.gz
+sh examples/cli/pipeline.sh test-data/user/scan.nii.gz <level>
 ```
 
 `import` copies the file into `test-data/user/` and records its name, size and

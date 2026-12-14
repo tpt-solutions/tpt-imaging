@@ -8,6 +8,16 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Synthetic test data with known ground truth, so the pipeline runs without any
+  downloaded data. Described, with its limits, in `docs/synthetic-data.md`.
+  - Core: `phantom::head` (T1-like head with white and grey matter, CSF, skull and
+    scalp labels, bias field, Gaussian or Rician noise, optional partial volume).
+  - Process: `deformed_pair` (smooth invertible random warp with its true
+    displacement) and `rigid_pair` (rotation and translation, 3-D only).
+  - CLI: `tptimg phantom head` and `tptimg phantom pair`.
+  - Examples: `segment_and_surface.py` and `register.py`. `quickstart.py` and
+    `cli/pipeline.sh` now use the head phantom. `pipeline.sh` takes the surface
+    level for your own image as its second argument.
 - Cargo workspace with crates `tpt-imaging-core` (`no_std` + `alloc`),
   `tpt-imaging-io`, `tpt-imaging-process`, `tpt-imaging-mesh`,
   `tpt-imaging-cli` (binary `tptimg`), and the `bindings/tpt-imaging-py` PyO3 crate.
