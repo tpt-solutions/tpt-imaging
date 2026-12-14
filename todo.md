@@ -72,7 +72,7 @@ Rules for every task: no FFI, no Apache-only / copyleft dependencies, `cargo den
 - [ ] Audit MNI152 license terms; decide whether it may be bundled, downloaded on demand, or user-supplied
 - [ ] Audit Desikan-Killiany atlas / label data license; keep out of repo unless clearly permitted
 - [ ] Define how ITK/FreeSurfer/ANTs reference outputs are compared (external, not redistributed)
-- [ ] Set up a test-data download script with checksums (nothing large committed to git)
+- [x] Set up a test-data download script with checksums (nothing large committed to git): `scripts/fetch_test_data.py`, manifest `scripts/test_data_manifest.json` (empty until entries pass the licence audit), downloads to git-ignored `test-data/`, 8 unit tests in `scripts/test_fetch_test_data.py`. See `docs/test-data.md`.
 
 ---
 
@@ -262,7 +262,7 @@ Rules for every task: no FFI, no Apache-only / copyleft dependencies, `cargo den
 
 ### Documentation and examples
 - [ ] mdBook or rustdoc site (user guide, architecture, ADRs)
-- [ ] Examples for each crate
+- [~] Examples for each crate: cross-crate quick starts added in `examples/` (Python quick start and CLI pipeline, both on synthetic data). Per-crate examples still to do.
 - [ ] Tutorial: DICOM -> NIfTI -> register -> mesh
 - [ ] Migration guide from ITK/SimpleITK
 
@@ -328,6 +328,17 @@ Scope and decisions: see `docs/phase5-scope.md`, ADR-005 (in-house numerics) and
 - [ ] Spherical inflation (conformal) and sphere registration to a template
 - [ ] Parcellation (Desikan-Killiany or equivalent; atlas data per license audit)
 - [ ] Surface-based statistics (per-parcel thickness, area, volume)
+
+### Adoption and usability
+- [x] Test-data download script with checksums and licence gate (see the test-data task under "Test data and validation policy")
+- [x] Examples directory: `examples/python/quickstart.py` and `examples/cli/pipeline.sh`, both offline on synthetic data
+- [x] README: corrected the DICOM and Python status lines and added a quick start (commands checked against the source)
+- [ ] Licence-reviewed sample data: pick candidates (CC0 or public-domain only), record licence and SHA-256, pin them in `scripts/test_data_manifest.json`. Blocked on the licence audit tasks under "Test data and validation policy".
+- [ ] `tptimg doctor`: preflight report for an input (format, shape, spacing, orientation, value range, empty or constant volumes) before a long run
+- [ ] Topology report: one-page summary for a mesh (genus, manifold and closed checks, component count, thickness and sulcal statistics) to make comparison with FreeSurfer outputs easier
+- [ ] Wheels and CI for Linux and macOS, so the Python examples run on other platforms (only the Windows wheel is verified today)
+- [ ] Examples for the mesh and topology tools (the pial phantom pipeline as a runnable example)
+- [ ] Sanity check in the Python example for the surface count against an analytic sphere (currently printed, not asserted)
 
 ### Pipeline and integration
 - [ ] `tptimg recon` end-to-end command (DICOM -> surfaces + stats)
