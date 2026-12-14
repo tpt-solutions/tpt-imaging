@@ -26,11 +26,34 @@ Nothing here is ready for clinical use.
 | Crate | Role |
 | --- | --- |
 | [`tpt-imaging-core`](tpt-imaging-core/README.md) | `no_std` + `alloc` voxel grids, affine transforms, spatial indexing |
-| [`tpt-imaging-io`](tpt-imaging-io/README.md) | NIfTI, NRRD and Analyze 7.5 readers and writers (DICOM planned) |
+| [`tpt-imaging-io`](tpt-imaging-io/README.md) | NIfTI, NRRD and Analyze 7.5 readers and writers, plus DICOM reading (see `todo.md` for the gaps) |
 | [`tpt-imaging-process`](tpt-imaging-process/README.md) | Filtering, morphology, labelling and thresholding |
 | [`tpt-imaging-mesh`](tpt-imaging-mesh/README.md) | Isosurface extraction, mesh validation and smoothing |
 | [`tpt-imaging-cli`](tpt-imaging-cli/README.md) | The `tptimg` command-line tool |
-| [`bindings/tpt-imaging-py`](bindings/tpt-imaging-py/README.md) | PyO3 bindings for Python (scaffold; not built by default) |
+| [`bindings/tpt-imaging-py`](bindings/tpt-imaging-py/README.md) | PyO3 bindings for Python, with NumPy arrays and type stubs |
+
+## Quick start
+
+Command line (`tptimg`, built from `tpt-imaging-cli`):
+
+```sh
+cargo run --release -p tpt-imaging-cli -- info brain.nii.gz
+cargo run --release -p tpt-imaging-cli -- filter brain.nii.gz smooth.nii.gz --gaussian 1.5
+cargo run --release -p tpt-imaging-cli -- threshold smooth.nii.gz mask.nii.gz --otsu
+```
+
+Python (see [bindings/tpt-imaging-py](bindings/tpt-imaging-py/README.md) for the build):
+
+```python
+import tpt_imaging as ti
+
+array, meta = ti.read("brain.nii.gz")
+lower = ti.otsu_threshold(array)
+mask = ti.threshold(array, lower, float("inf"))
+```
+
+Run `tptimg --help` or `tptimg <command> --help` for every option. The exit-code
+table is shown in `tptimg --help`.
 
 ## Building
 
