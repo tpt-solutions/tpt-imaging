@@ -37,6 +37,29 @@ python scripts/fetch_test_data.py verify NAME          # check a file that is al
 The script needs only the Python standard library. A download is kept only if its
 SHA-256 matches the manifest. Otherwise it is deleted.
 
+## Your own data
+
+Examples and tests use synthetic data by default. To use your own image:
+
+```sh
+python scripts/fetch_test_data.py import path/to/scan.nii.gz --as scan.nii.gz
+python examples/python/quickstart.py --input test-data/user/scan.nii.gz
+sh examples/cli/pipeline.sh test-data/user/scan.nii.gz
+```
+
+`import` copies the file into `test-data/user/` and records its name, size and
+SHA-256 in `test-data/user/index.json`. The record lets you show later that the
+same bytes were used. It stores no original path. Names containing a path
+separator are rejected, and an existing name is never overwritten.
+
+Imported files are never committed, because `test-data/` is git-ignored. They are
+not part of the shipped manifest.
+
+**Privacy.** Clinical images often carry identifiers in their headers, such as
+patient name, date of birth or study details. `import` does not remove them. Do not
+share a file from `test-data/user/` unless you have removed those fields. Do not
+put identifiers in file names either.
+
 ## Adding an entry
 
 1. Confirm the licence at the source. Record the licence identifier and the
