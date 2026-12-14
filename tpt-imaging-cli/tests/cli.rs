@@ -3,8 +3,9 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-use tpt_imaging_core::{phantom, Image};
-use tpt_imaging_io::{write_image, DataType};
+use tpt_imaging_core::phantom::{self, HeadOptions};
+use tpt_imaging_core::Image;
+use tpt_imaging_io::{read_image, write_image, DataType};
 
 fn tptimg(args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_tptimg"))
@@ -490,4 +491,174 @@ fn help_documents_the_exit_codes() {
     assert!(text.contains("Exit codes:"), "{text}");
     assert!(text.contains("3  input error"), "{text}");
     assert!(text.contains("5  numerical error"), "{text}");
+}
+
+#[test]
+fn phantom_head_matches_the_core_generator_and_writes_labels() {
+    let dir = temp_dir("head");
+    let output = dir.join("head.nii");
+    let labels = dir.join("labels.nii");
+    let out = tptimg(&[
+        "phantom",
+        "head",
+        output.to_str().unwrap(),
+        "--shape",
+        "96,96,96",
+        "--labels",
+        labels.to_str().unwrap(),
+    ]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let written: Image<f32> = read_image(&output).unwrap();
+    let written_labels: Image<u8> = read_image(&labels).unwrap();
+    let expected = phantom::head::<f32>(&[96, 96, 96], &HeadOptions::default()).unwrap();
+    assert_eq!(written.shape(), &[96, 96, 96]);
+    assert_eq!(written.data(), expected.intensity.data());
+    assert_eq!(written_labels.data(), expected.labels.data());
+    assert_eq!(written.geometry().spacing(), &[1.0, 1.0, 1.0]);
+    cleanup(&dir);
+}
+
+#[test]
+fn phantom_head_noise_is_reproducible_for_a_seed() {
+    let dir = temp_dir("head-seed");
+    let first = dir.join("a.nii");
+    let second = dir.join("b.nii");
+    for path in [&first, &second] {
+        let out = tptimg(&[
+            "phantom",
+            "head",
+            path.to_str().unwrap(),
+            "--shape",
+            "32,32,32",
+            "--noise",
+            "20",
+            "--seed",
+            "5",
+            "--rician",
+            "--partial-volume",
+            "2",
+        ]);
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+    assert_eq!(
+        std::fs::read(&first).unwrap(),
+        std::fs::read(&second).unwrap()
+    );
+    cleanup(&dir);
+}
+
+#[test]
+fn phantom_head_rejects_a_two_dimensional_shape_with_usage_code() {
+    let dir = temp_dir("head-usage");
+    let output = dir.join("head.nii");
+    let out = tptimg(&[
+        "phantom",
+        "head",
+        output.to_str().unwrap(),
+        "--shape",
+        "32,32",
+    ]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(!output.exists());
+    cleanup(&dir);
+}
+
+#[test]
+fn phantom_pair_deformed_writes_the_moving_image_and_the_truth() {
+    let dir = temp_dir("pair");
+    let input = dir.join("fixed.nii");
+    let moving = dir.join("moving.nii");
+    let truth = dir.join("truth");
+    write_phantom(&input);
+    let out = tptimg(&[
+        "phantom",
+        "pair",
+        input.to_str().unwrap(),
+        moving.to_str().unwrap(),
+        "--max-displacement",
+        "1.5",
+        "--smoothness",
+        "3",
+        "--seed",
+        "9",
+        "--displacement",
+        truth.to_str().unwrap(),
+    ]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let warped: Image<f32> = read_image(&moving).unwrap();
+    assert_eq!(warped.shape(), &[16, 16, 16]);
+    for axis in ["x", "y", "z"] {
+        let field: Image<f32> = read_image(truth.join(format!("{axis}.nii"))).unwrap();
+        assert_eq!(field.shape(), &[16, 16, 16]);
+        let peak = field.data().iter().fold(0.0f32, |m, v| m.max(v.abs()));
+        assert!(peak > 0.1 && peak < 3.0, "{axis} peak {peak}");
+    }
+    cleanup(&dir);
+}
+
+#[test]
+fn phantom_pair_rigid_translation_moves_the_content() {
+    let dir = temp_dir("pair-rigid");
+    let input = dir.join("fixed.nii");
+    let moving = dir.join("moving.nii");
+    let truth = dir.join("truth");
+    let fixed = write_phantom(&input);
+    let out = tptimg(&[
+        "phantom",
+        "pair",
+        input.to_str().unwrap(),
+        moving.to_str().unwrap(),
+        "--kind",
+        "rigid",
+        "--translation",
+        "2,0,0",
+        "--displacement",
+        truth.to_str().unwrap(),
+    ]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    // moving(x) = fixed(x + truth(x)), so the sphere appears 2 voxels earlier along x.
+    let warped: Image<f32> = read_image(&moving).unwrap();
+    // Data is stored x-fastest, so the voxel (x, y, z) of a 16-cube is at x + 16 y + 256 z.
+    let at = |img: &Image<f32>, x: usize, y: usize, z: usize| img.data()[x + 16 * y + 256 * z];
+    for (x, y, z) in [(4, 8, 8), (5, 7, 9), (3, 8, 6)] {
+        assert_eq!(at(&warped, x, y, z), at(&fixed, x + 2, y, z));
+    }
+    let field: Image<f32> = read_image(truth.join("x.nii")).unwrap();
+    assert!(field.data().iter().all(|&v| (v - 2.0).abs() < 1e-6));
+    cleanup(&dir);
+}
+
+#[test]
+fn phantom_pair_rejects_options_from_the_other_kind() {
+    let dir = temp_dir("pair-usage");
+    let input = dir.join("fixed.nii");
+    let moving = dir.join("moving.nii");
+    write_phantom(&input);
+    let out = tptimg(&[
+        "phantom",
+        "pair",
+        input.to_str().unwrap(),
+        moving.to_str().unwrap(),
+        "--translation",
+        "1,0,0",
+    ]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(!moving.exists());
+    cleanup(&dir);
 }

@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use clap::{ArgAction, Parser, Subcommand, ValueEnum};
+use clap::{ArgAction, Args, Parser, Subcommand, ValueEnum};
 use clap_complete::Shell;
 
 use tpt_imaging_core::Interpolator;
@@ -144,6 +144,11 @@ pub enum Command {
         #[command(subcommand)]
         command: MeshCommand,
     },
+    /// Synthetic test data with known ground truth.
+    Phantom {
+        #[command(subcommand)]
+        command: PhantomCommand,
+    },
     /// Print a shell completion script to stdout.
     Completions {
         /// Shell to generate the script for.
@@ -169,6 +174,85 @@ pub enum MeshCommand {
         #[arg(long, allow_negative_numbers = true)]
         iso: f64,
     },
+}
+
+#[derive(Subcommand)]
+pub enum PhantomCommand {
+    /// Write a synthetic 3-D T1-like head, optionally with its ground-truth labels.
+    Head(HeadArgs),
+    /// Warp an image by a known deformation, and write the warped copy and the truth.
+    Pair(PairArgs),
+}
+
+#[derive(Args)]
+pub struct HeadArgs {
+    /// Output image (.nii, .nii.gz, .nrrd or .nhdr), stored as f32.
+    pub output: PathBuf,
+    /// Grid size per axis, comma-separated.
+    #[arg(long, value_delimiter = ',', default_values_t = [96_usize, 96, 96])]
+    pub shape: Vec<usize>,
+    /// Voxel size in mm per axis, comma-separated.
+    #[arg(long, value_delimiter = ',', default_values_t = [1.0_f64, 1.0, 1.0])]
+    pub spacing: Vec<f64>,
+    /// Seed for the noise and bias field. The same seed gives the same image.
+    #[arg(long, default_value_t = 1)]
+    pub seed: u64,
+    /// Standard deviation of additive noise, in intensity units (0 for none).
+    #[arg(long, default_value_t = 0.0)]
+    pub noise: f64,
+    /// Use magnitude (Rician) noise, which is never negative, instead of Gaussian noise.
+    #[arg(long)]
+    pub rician: bool,
+    /// Strength of the smooth intensity bias field (0 for none).
+    #[arg(long, default_value_t = 0.3, allow_negative_numbers = true)]
+    pub bias: f64,
+    /// Supersampling factor for partial-volume boundaries (1 turns it off).
+    #[arg(long, default_value_t = 1)]
+    pub partial_volume: usize,
+    /// Also write the ground-truth labels here, stored as u8: 0 background, 1 CSF,
+    /// 2 grey matter, 3 white matter, 4 skull, 5 scalp.
+    #[arg(long)]
+    pub labels: Option<PathBuf>,
+}
+
+/// Kinds of known motion that `phantom pair` can apply.
+#[derive(Clone, Copy, Debug, Default, ValueEnum)]
+pub enum PairKind {
+    /// Smooth random diffeomorphism (exponential of a random velocity field).
+    #[default]
+    Deformed,
+    /// Rotation about the grid centre followed by a translation. 3-D only.
+    Rigid,
+}
+
+#[derive(Args)]
+pub struct PairArgs {
+    /// Fixed (reference) image. Its grid is kept for the output.
+    pub input: PathBuf,
+    /// Output: the moving image, which is the fixed image under the known motion (f32).
+    pub output: PathBuf,
+    /// Kind of motion.
+    #[arg(long, value_enum, default_value_t = PairKind::Deformed)]
+    pub kind: PairKind,
+    /// Deformed only: peak of each velocity component, in voxels (default 2).
+    #[arg(long)]
+    pub max_displacement: Option<f64>,
+    /// Deformed only: Gaussian sigma of the velocity noise, in voxels (default 4).
+    #[arg(long)]
+    pub smoothness: Option<f64>,
+    /// Deformed only: seed. The same seed gives the same motion.
+    #[arg(long, default_value_t = 0)]
+    pub seed: u64,
+    /// Rigid only: translation per axis in voxels, comma-separated (default 0,0,0).
+    #[arg(long, value_delimiter = ',', allow_negative_numbers = true)]
+    pub translation: Option<Vec<f64>>,
+    /// Rigid only: Euler angles about x, y and z in radians, comma-separated (default 0,0,0).
+    #[arg(long, value_delimiter = ',', allow_negative_numbers = true)]
+    pub rotation: Option<Vec<f64>>,
+    /// Directory to write the known displacement into, as one image per axis
+    /// (x.nii, y.nii, z.nii) in voxels. Created if needed; the images are f32.
+    #[arg(long)]
+    pub displacement: Option<PathBuf>,
 }
 
 /// Transform families accepted on the command line.

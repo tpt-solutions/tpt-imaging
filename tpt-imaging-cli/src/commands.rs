@@ -5,6 +5,7 @@ use std::fs::File;
 use std::io::{BufWriter, Write};
 use std::path::Path;
 
+use tpt_imaging_core::phantom::{self, HeadOptions};
 use tpt_imaging_core::{orientation_code, resample, BorderPolicy, Geometry, Image, Interpolator};
 use tpt_imaging_io::{
     inspect, is_dicom_file, read_dicom_file, read_dicom_series, read_image, write_image, DataType,
@@ -13,7 +14,10 @@ use tpt_imaging_io::{
 use tpt_imaging_mesh as mesh;
 use tpt_imaging_process as process;
 
-use crate::cli::{Command, Dt, Interp, MeshCommand, MetricArg, Xform};
+use crate::cli::{
+    Command, Dt, HeadArgs, Interp, MeshCommand, MetricArg, PairArgs, PairKind, PhantomCommand,
+    Xform,
+};
 use crate::error::{on_compute, on_read, on_write, Failure};
 use crate::output::{Progress, Ui};
 
@@ -64,6 +68,10 @@ pub fn run(command: Command, ui: Ui) -> Result<(), Failure> {
         } => register_cmd(&fixed, &moving, &output, transform, metric, ui),
         Command::Mesh { command } => match command {
             MeshCommand::Extract { input, output, iso } => extract_mesh(&input, &output, iso, ui),
+        },
+        Command::Phantom { command } => match command {
+            PhantomCommand::Head(args) => phantom_head(&args, ui),
+            PhantomCommand::Pair(args) => phantom_pair(&args, ui),
         },
         Command::Completions { shell } => crate::generated::completions(shell),
         Command::Man { dir } => crate::generated::man_pages(&dir),
@@ -373,5 +381,135 @@ fn extract_mesh(input: &Path, output: &Path, iso: f64, ui: Ui) -> Result<(), Fai
     written.map_err(on_write)?;
     w.flush()
         .map_err(|e| Failure::Output(format!("cannot write {}: {e}", output.display())))?;
+    Ok(())
+}
+
+/// Identity direction cosines for a rank-`n` grid, row-major.
+fn identity_direction(rank: usize) -> Vec<f64> {
+    let mut d = vec![0.0; rank * rank];
+    for i in 0..rank {
+        d[i * rank + i] = 1.0;
+    }
+    d
+}
+
+/// `tptimg phantom head`: a synthetic head, and optionally its ground-truth labels.
+fn phantom_head(args: &HeadArgs, ui: Ui) -> Result<(), Failure> {
+    if args.shape.len() != 3 || args.shape.contains(&0) {
+        return Err(Failure::Usage(
+            "--shape needs three sizes, each at least 1".into(),
+        ));
+    }
+    if args.spacing.len() != 3 || args.spacing.iter().any(|&s| !(s.is_finite() && s > 0.0)) {
+        return Err(Failure::Usage(
+            "--spacing needs three positive values".into(),
+        ));
+    }
+    if !(args.noise.is_finite() && args.noise >= 0.0) {
+        return Err(Failure::Usage("--noise must be zero or positive".into()));
+    }
+    if !args.bias.is_finite() {
+        return Err(Failure::Usage("--bias must be a finite number".into()));
+    }
+    let mut options = HeadOptions::default();
+    options.tissue.seed = args.seed;
+    options.tissue.noise_sigma = args.noise;
+    options.tissue.bias_strength = args.bias;
+    options.partial_volume = args.partial_volume;
+    options.rician = args.rician;
+
+    let mut progress = ui.progress(3);
+    progress.phase("generating head");
+    let mut head = phantom::head::<f32>(&args.shape, &options).map_err(on_compute)?;
+    let geometry = Geometry::new(args.spacing.clone(), vec![0.0; 3], identity_direction(3))
+        .map_err(on_compute)?;
+    head.intensity
+        .set_geometry(geometry.clone())
+        .map_err(on_compute)?;
+    head.labels.set_geometry(geometry).map_err(on_compute)?;
+    ui.info(format!(
+        "head {:?}, seed {}, noise {}, partial volume {}",
+        args.shape, args.seed, args.noise, args.partial_volume
+    ));
+    progress.phase("writing output");
+    write_image(&args.output, &head.intensity, DataType::F32).map_err(on_write)?;
+    if let Some(path) = &args.labels {
+        write_image(path, &head.labels, DataType::U8).map_err(on_write)?;
+    }
+    Ok(())
+}
+
+/// `tptimg phantom pair`: applies a known motion to a fixed image.
+fn phantom_pair(args: &PairArgs, ui: Ui) -> Result<(), Failure> {
+    let deformed_only = args.max_displacement.is_some() || args.smoothness.is_some();
+    let rigid_only = args.translation.is_some() || args.rotation.is_some();
+    match args.kind {
+        PairKind::Deformed if rigid_only => {
+            return Err(Failure::Usage(
+                "--translation and --rotation need --kind rigid".into(),
+            ))
+        }
+        PairKind::Rigid if deformed_only => {
+            return Err(Failure::Usage(
+                "--max-displacement and --smoothness need --kind deformed".into(),
+            ))
+        }
+        _ => {}
+    }
+    let vector = |name: &str, v: &Option<Vec<f64>>| -> Result<[f64; 3], Failure> {
+        match v.as_deref() {
+            None => Ok([0.0; 3]),
+            Some(values) => <[f64; 3]>::try_from(values)
+                .map_err(|_| Failure::Usage(format!("{name} needs exactly three values"))),
+        }
+    };
+
+    let mut progress = ui.progress(3);
+    progress.phase("reading input");
+    let fixed = read_image::<f64>(&args.input).map_err(on_read)?;
+    progress.phase("applying known motion");
+    let (moving, truth) = match args.kind {
+        PairKind::Deformed => {
+            let max = args.max_displacement.unwrap_or(2.0);
+            let smooth = args.smoothness.unwrap_or(4.0);
+            if !(max.is_finite() && max >= 0.0) {
+                return Err(Failure::Usage(
+                    "--max-displacement must be zero or positive".into(),
+                ));
+            }
+            if !(smooth.is_finite() && smooth >= 0.0) {
+                return Err(Failure::Usage(
+                    "--smoothness must be zero or positive".into(),
+                ));
+            }
+            process::deformed_pair(&fixed, max, smooth, args.seed).map_err(on_compute)?
+        }
+        PairKind::Rigid => {
+            let t = vector("--translation", &args.translation)?;
+            let r = vector("--rotation", &args.rotation)?;
+            process::rigid_pair(&fixed, t, r).map_err(on_compute)?
+        }
+    };
+    let mut moving = moving;
+    moving
+        .set_geometry(fixed.geometry().clone())
+        .map_err(on_compute)?;
+    progress.phase("writing output");
+    write_image(&args.output, &moving, DataType::F32).map_err(on_write)?;
+    if let Some(dir) = &args.displacement {
+        std::fs::create_dir_all(dir)
+            .map_err(|e| Failure::Output(format!("cannot create {}: {e}", dir.display())))?;
+        for k in 0..truth.rank() {
+            let name = ["x", "y", "z"]
+                .get(k)
+                .map_or_else(|| format!("axis{k}"), |s| (*s).to_string());
+            let values = truth.component(k).map_err(on_compute)?;
+            let mut img = Image::from_vec(truth.shape(), values).map_err(on_compute)?;
+            img.set_geometry(fixed.geometry().clone())
+                .map_err(on_compute)?;
+            write_image(dir.join(format!("{name}.nii")), &img, DataType::F32).map_err(on_write)?;
+        }
+        ui.info(format!("displacement written to {}", dir.display()));
+    }
     Ok(())
 }
