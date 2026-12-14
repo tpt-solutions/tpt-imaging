@@ -2,7 +2,7 @@
 
 use std::fmt::Display;
 use std::fs::File;
-use std::io::{BufWriter, Write};
+use std::io::{BufReader, BufWriter, Write};
 use std::path::Path;
 
 use tpt_imaging_core::phantom::{self, HeadOptions};
@@ -69,6 +69,7 @@ pub fn run(command: Command, ui: Ui) -> Result<(), Failure> {
         } => register_cmd(&fixed, &moving, &output, transform, metric, ui),
         Command::Mesh { command } => match command {
             MeshCommand::Extract { input, output, iso } => extract_mesh(&input, &output, iso, ui),
+            MeshCommand::Report { input } => mesh_report(&input),
         },
         Command::Phantom { command } => match command {
             PhantomCommand::Head(args) => phantom_head(&args, ui),
@@ -476,6 +477,100 @@ fn extract_mesh(input: &Path, output: &Path, iso: f64, ui: Ui) -> Result<(), Fai
     w.flush()
         .map_err(|e| Failure::Output(format!("cannot write {}: {e}", output.display())))?;
     Ok(())
+}
+
+/// `tptimg mesh report`: a topology and size summary for a mesh file.
+///
+/// The genus is given only for a closed, manifold mesh, since it is undefined otherwise.
+/// The gyrification index and sulcal depth use the convex hull, so they are proxies.
+fn mesh_report(input: &Path) -> Result<(), Failure> {
+    let ext = input
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_default();
+    let open = || {
+        File::open(input)
+            .map(BufReader::new)
+            .map_err(|e| Failure::Input(format!("cannot open {}: {e}", input.display())))
+    };
+    let surface = match ext.as_str() {
+        "obj" => mesh::read_obj(open()?).map_err(on_read)?,
+        "ply" => mesh::read_ply(open()?).map_err(on_read)?,
+        "stl" => mesh::read_stl(open()?).map_err(on_read)?,
+        _ => {
+            return Err(Failure::Usage(
+                "mesh report needs a .obj, .ply or .stl file".into(),
+            ))
+        }
+    };
+
+    let t = mesh::analyze(&surface);
+    let defects = mesh::find_defects(&surface);
+    let closed = t.boundary_edges == 0;
+    let manifold = defects.is_manifold();
+    let orientable = defects.inconsistent_edges.is_empty();
+    let crossings = mesh::self_intersections(&surface).len();
+
+    let genus = if closed && manifold {
+        let twice = 2 * t.components as i64 - t.euler;
+        if twice >= 0 && twice % 2 == 0 {
+            (twice / 2).to_string()
+        } else {
+            "n/a (Euler characteristic inconsistent with the component count)".into()
+        }
+    } else {
+        "n/a (the mesh is not closed and manifold)".into()
+    };
+    let gyri = match mesh::gyrification_index(&surface) {
+        Ok(g) => format!("{g:.4}"),
+        Err(e) => format!("n/a ({e})"),
+    };
+    let max_depth = match mesh::sulcal_depth(&surface) {
+        Ok(d) => format!("{:.4}", d.iter().copied().fold(0.0_f64, f64::max)),
+        Err(e) => format!("n/a ({e})"),
+    };
+
+    println!("file:          {}", input.display());
+    println!("vertices:      {}", t.vertices);
+    println!("faces:         {}", t.faces);
+    println!("edges:         {}", t.edges);
+    println!("components:    {}", t.components);
+    println!(
+        "closed:        {} ({} boundary edges)",
+        yes_no(closed),
+        t.boundary_edges
+    );
+    println!(
+        "manifold:      {} ({} non-manifold edges, {} non-manifold vertices)",
+        yes_no(manifold),
+        defects.non_manifold_edges.len(),
+        defects.non_manifold_vertices.len()
+    );
+    println!(
+        "orientable:    {} ({} inconsistent edges)",
+        yes_no(orientable),
+        defects.inconsistent_edges.len()
+    );
+    println!("self-crossing: {crossings} face pair(s)");
+    println!("euler:         {}", t.euler);
+    println!("genus:         {genus}");
+    println!("area:          {:.4}", surface.area());
+    println!(
+        "volume:        {:.4} (negative means inward-facing normals)",
+        surface.signed_volume()
+    );
+    println!("gyrification:  {gyri} (convex hull proxy; convex surface gives 1)");
+    println!("max sulcal:    {max_depth} (distance to the convex hull)");
+    Ok(())
+}
+
+fn yes_no(b: bool) -> &'static str {
+    if b {
+        "yes"
+    } else {
+        "no"
+    }
 }
 
 /// Identity direction cosines for a rank-`n` grid, row-major.

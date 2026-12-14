@@ -67,7 +67,7 @@ pub use io::{
     write_ply_binary, write_stl_ascii, write_stl_binary,
 };
 pub use isosurface::marching_tetrahedra;
-pub use manifold::{ClosedMesh, Genus0Mesh, ManifoldMesh, Topology};
+pub use manifold::{analyze, ClosedMesh, Genus0Mesh, ManifoldMesh, Topology};
 pub use marching_cubes::marching_cubes;
 pub use repair::{boundary_loops, fill_holes, find_defects, EdgeDefect, TopologyReport};
 pub use smooth::{laplacian_smooth, taubin_smooth};

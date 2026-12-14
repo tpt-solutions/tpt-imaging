@@ -703,3 +703,45 @@ fn doctor_flags_an_empty_volume() {
     assert!(text.contains("volume is empty"), "{text}");
     cleanup(&dir);
 }
+
+#[test]
+fn mesh_report_gives_genus_zero_for_a_closed_tetrahedron() {
+    let dir = temp_dir("report-tet");
+    let path = dir.join("tet.obj");
+    std::fs::write(
+        &path,
+        "v 0 0 0\nv 1 0 0\nv 0 1 0\nv 0 0 1\nf 1 3 2\nf 1 2 4\nf 1 4 3\nf 2 3 4\n",
+    )
+    .unwrap();
+    let out = tptimg(&["mesh", "report", path.to_str().unwrap()]);
+    assert!(out.status.success());
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains("closed:        yes"), "{text}");
+    assert!(text.contains("manifold:      yes"), "{text}");
+    assert!(text.contains("euler:         2"), "{text}");
+    assert!(text.contains("genus:         0"), "{text}");
+    cleanup(&dir);
+}
+
+#[test]
+fn mesh_report_does_not_give_a_genus_for_an_open_mesh() {
+    let dir = temp_dir("report-open");
+    let path = dir.join("tri.obj");
+    std::fs::write(&path, "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n").unwrap();
+    let out = tptimg(&["mesh", "report", path.to_str().unwrap()]);
+    assert!(out.status.success());
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains("closed:        no"), "{text}");
+    assert!(text.contains("genus:         n/a"), "{text}");
+    cleanup(&dir);
+}
+
+#[test]
+fn mesh_report_rejects_an_unknown_extension() {
+    let dir = temp_dir("report-ext");
+    let path = dir.join("mesh.txt");
+    std::fs::write(&path, "v 0 0 0\n").unwrap();
+    let out = tptimg(&["mesh", "report", path.to_str().unwrap()]);
+    assert_eq!(out.status.code(), Some(2));
+    cleanup(&dir);
+}

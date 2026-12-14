@@ -182,6 +182,12 @@ pub enum MeshCommand {
         #[arg(long, allow_negative_numbers = true)]
         iso: f64,
     },
+    /// One-screen topology and size report for a mesh file: closed, manifold and
+    /// orientable checks, Euler characteristic, genus, area, volume and convexity proxies.
+    Report {
+        /// Input mesh: .obj, .ply or .stl.
+        input: PathBuf,
+    },
 }
 
 #[derive(Subcommand)]
