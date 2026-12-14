@@ -48,9 +48,11 @@ impl SplitMix64 {
 ///
 /// The deformation is the exponential of a random velocity field. Each velocity
 /// component is white Gaussian noise smoothed by `smoothness` voxels (sigma per axis),
-/// then scaled so its largest magnitude equals `max_displacement`. Because the result is
-/// an exponential, it is invertible, and its Jacobian determinant is positive wherever
-/// the velocity is moderate.
+/// then scaled so that its own largest absolute value equals `max_displacement`. Because
+/// the result is an exponential, it is invertible, and its Jacobian determinant is
+/// positive wherever the velocity is moderate. The peak displacement magnitude is close
+/// to, but not exactly, `max_displacement`: the components peak at different places,
+/// and the exponential changes the result.
 ///
 /// - `max_displacement` is in voxels. Its sign is ignored.
 /// - `smoothness` is in voxels. A value of zero or less leaves the noise unsmoothed.

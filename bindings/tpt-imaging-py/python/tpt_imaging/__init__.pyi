@@ -507,3 +507,80 @@ def write_freesurfer(
 ) -> None:
     """Write a triangle mesh as a FreeSurfer triangle surface. ``comment`` must be a single line."""
     ...
+
+
+def head(
+    shape: Sequence[int],
+    *,
+    csf_mean: float = 250.0,
+    gm_mean: float = 600.0,
+    wm_mean: float = 1000.0,
+    skull_mean: float = 80.0,
+    scalp_mean: float = 400.0,
+    bias_strength: float = 0.3,
+    noise_sigma: float = 0.0,
+    seed: int = 1,
+    partial_volume: int = 1,
+    rician: bool = False,
+) -> dict[str, Any]:
+    """Synthetic 3-D T1-like head with ground-truth labels.
+
+    Returns a dict with ``intensity`` (float32), ``labels`` (uint8) and ``bias``
+    (float64). Labels: 0 background, 1 CSF, 2 grey matter, 3 white matter, 4 skull,
+    5 scalp. ``partial_volume`` is the supersampling factor (1 disables it). ``rician``
+    selects magnitude noise, which is never negative. Output is deterministic for a
+    given ``seed``. This is an idealised phantom, not anatomy; see docs/synthetic-data.md.
+    """
+    ...
+
+def deformed_pair(
+    array: NDArray[Any],
+    max_displacement: float,
+    smoothness: float,
+    seed: int = 0,
+) -> dict[str, Any]:
+    """Warp an image by a smooth, invertible random deformation with a known truth.
+
+    ``max_displacement`` is the peak of each velocity component in voxels, so the peak
+    displacement magnitude is only approximately this value. ``smoothness`` is the
+    Gaussian sigma of the velocity noise in voxels. Returns a dict with ``moving``
+    (float64) and ``truth``, a list of per-axis displacement arrays in voxels. The
+    convention is ``moving(x) = fixed(x + truth(x))``.
+    """
+    ...
+
+def rigid_pair(
+    array: NDArray[Any],
+    translation: Sequence[float] | None = None,
+    rotation: Sequence[float] | None = None,
+) -> dict[str, Any]:
+    """Apply a rigid motion (rotation about the grid centre, then translation) to a 3-D image.
+
+    ``rotation`` holds Euler angles ``[rx, ry, rz]`` in radians and ``translation`` is in
+    voxels. Both default to zero. Returns the same dict as ``deformed_pair``.
+    """
+    ...
+
+def sphere(
+    shape: Sequence[int],
+    center: Sequence[float],
+    radius: float,
+    value: float = 1.0,
+) -> NDArray[np.float32]:
+    """A filled ball of ``value`` centred at ``center`` (voxels), as float32."""
+    ...
+
+def torus(
+    shape: Sequence[int],
+    center: Sequence[float],
+    major: float,
+    minor: float,
+    value: float = 1.0,
+) -> NDArray[np.float32]:
+    """A filled torus with its symmetry axis along z. ``major`` is the ring radius and
+    ``minor`` the tube radius, both in voxels. Returns float32."""
+    ...
+
+def shepp_logan(n: int) -> NDArray[np.float32]:
+    """The 2-D Shepp-Logan phantom, ``n`` by ``n``, as float32."""
+    ...

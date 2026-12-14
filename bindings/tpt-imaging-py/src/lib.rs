@@ -25,6 +25,7 @@ mod filters;
 mod image_io;
 mod mesh_fns;
 mod morphology;
+mod phantom_fns;
 mod registration;
 mod topology_fns;
 
@@ -51,5 +52,6 @@ fn native_module(m: &Bound<'_, PyModule>) -> PyResult<()> {
     morphology::register(m)?;
     mesh_fns::register(m)?;
     topology_fns::register(m)?;
+    phantom_fns::register(m)?;
     Ok(())
 }
