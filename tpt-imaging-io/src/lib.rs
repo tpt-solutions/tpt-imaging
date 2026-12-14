@@ -303,6 +303,114 @@ pub fn write_image<T: Pixel>(path: impl AsRef<Path>, image: &Image<T>, dt: DataT
     Ok(())
 }
 
+/// A NIfTI scale: a stored value `raw` reads back as `raw * slope + intercept`.
+///
+/// # Example
+/// ```
+/// use tpt_imaging_io::{DataType, NiftiScale};
+/// let values = [0.0, 100.0];
+/// let scale = NiftiScale::fit(&values, DataType::U8);
+/// // The maximum is stored as the largest unsigned byte, 255.
+/// let stored = (100.0 - scale.intercept) / scale.slope;
+/// assert!((stored - 255.0).abs() < 1e-3);
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct NiftiScale {
+    /// Multiplier applied to the stored values.
+    pub slope: f64,
+    /// Offset added after the multiplication.
+    pub intercept: f64,
+}
+
+impl NiftiScale {
+    /// The identity scale (no scaling).
+    pub const IDENTITY: NiftiScale = NiftiScale {
+        slope: 1.0,
+        intercept: 0.0,
+    };
+
+    /// The scale that maps the finite values onto the full integer range of `dt`,
+    /// so that the stored values use the whole range. The minimum maps to the lowest
+    /// stored value and the maximum to the highest; the quantisation error is at most
+    /// half the slope. Floating-point types, and inputs with no finite values, give
+    /// [`NiftiScale::IDENTITY`]. The slope and intercept are rounded to `f32`, which
+    /// is how NIfTI-1 stores them.
+    pub fn fit(values: &[f64], dt: DataType) -> NiftiScale {
+        let Some((lo, hi)) = int_range(dt) else {
+            return NiftiScale::IDENTITY;
+        };
+        let mut min = f64::INFINITY;
+        let mut max = f64::NEG_INFINITY;
+        for &v in values.iter().filter(|v| v.is_finite()) {
+            min = min.min(v);
+            max = max.max(v);
+        }
+        if min > max {
+            return NiftiScale::IDENTITY;
+        }
+        let slope = if max > min {
+            (max - min) / (hi - lo)
+        } else {
+            1.0
+        };
+        let mut slope = f64::from(slope as f32);
+        if !(slope.is_finite() && slope != 0.0) {
+            // A range too small for f32 cannot be scaled; keep the values at the minimum.
+            slope = 1.0;
+        }
+        let intercept = f64::from((min - lo * slope) as f32);
+        NiftiScale { slope, intercept }
+    }
+}
+
+/// The smallest and largest value an integer type stores, or `None` for floats.
+fn int_range(dt: DataType) -> Option<(f64, f64)> {
+    Some(match dt {
+        DataType::U8 => (0.0, f64::from(u8::MAX)),
+        DataType::I8 => (f64::from(i8::MIN), f64::from(i8::MAX)),
+        DataType::U16 => (0.0, f64::from(u16::MAX)),
+        DataType::I16 => (f64::from(i16::MIN), f64::from(i16::MAX)),
+        DataType::U32 => (0.0, f64::from(u32::MAX)),
+        DataType::I32 => (f64::from(i32::MIN), f64::from(i32::MAX)),
+        DataType::F32 | DataType::F64 => return None,
+    })
+}
+
+/// Writes an image as NIfTI-1 (`.nii` or `.nii.gz`) with a scale in the header.
+///
+/// Each value `v` is stored as `(v - intercept) / slope`, rounded and saturated into
+/// `dt`. Use [`NiftiScale::fit`] to choose the scale from the data. Other formats have
+/// no scale field here, so they are not supported by this function.
+#[allow(clippy::case_sensitive_file_extension_comparisons)]
+pub fn write_image_scaled(
+    path: impl AsRef<Path>,
+    image: &Image<impl Pixel>,
+    dt: DataType,
+    scale: NiftiScale,
+) -> Result<()> {
+    let path = path.as_ref();
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    if !(scale.slope.is_finite() && scale.slope != 0.0 && scale.intercept.is_finite()) {
+        return Err(Error::Unsupported(
+            "NIfTI scale slope must be finite and non-zero, and the intercept finite".into(),
+        ));
+    }
+    let raw = nifti::encode_scaled(image, dt, 1, Some((scale.slope, scale.intercept)))?;
+    if name.ends_with(".nii.gz") {
+        fs::write(path, gzip(&raw)?)?;
+    } else if name.ends_with(".nii") {
+        fs::write(path, raw)?;
+    } else {
+        return Err(Error::Unsupported(
+            "scaled output must end in .nii or .nii.gz".into(),
+        ));
+    }
+    Ok(())
+}
+
 /// Writes an image as a NIfTI-2 file (`.nii` or `.nii.gz`). Use this for
 /// volumes with a dimension above 32767, which NIfTI-1 cannot store.
 #[allow(clippy::case_sensitive_file_extension_comparisons)]
@@ -452,6 +560,128 @@ mod tests {
         fs::write(&path, b"not an image at all, just text").unwrap();
         assert!(read_image::<f32>(&path).is_err());
         assert!(write_image(dir.join("x.tiff"), &volume(), DataType::F32).is_err());
+        fs::remove_dir_all(&dir).ok();
+    }
+}
+
+#[cfg(test)]
+mod scale_tests {
+    use super::*;
+    use byteorder::{ByteOrder, LittleEndian};
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("tpt-io-{tag}-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn ramp() -> Image<f32> {
+        Image::from_vec(
+            &[6, 5, 4],
+            (0..120).map(|v| -300.0 + v as f32 * 7.5).collect(),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn fit_maps_the_range_onto_the_integer_type() {
+        let values: Vec<f64> = vec![-300.0, 0.0, 597.5];
+        let s = NiftiScale::fit(&values, DataType::I16);
+        // The minimum maps to i16::MIN and the maximum to i16::MAX (within f32 rounding).
+        let lo = (-300.0 - s.intercept) / s.slope;
+        let hi = (597.5 - s.intercept) / s.slope;
+        assert!((lo - f64::from(i16::MIN)).abs() < 1.0, "{lo}");
+        assert!((hi - f64::from(i16::MAX)).abs() < 1.0, "{hi}");
+    }
+
+    #[test]
+    fn float_types_and_constant_data_are_not_scaled() {
+        assert_eq!(
+            NiftiScale::fit(&[1.0, 2.0], DataType::F32),
+            NiftiScale::IDENTITY
+        );
+        let flat = NiftiScale::fit(&[5.0, 5.0], DataType::U8);
+        assert_eq!(flat.slope, 1.0);
+        assert_eq!(flat.intercept, 5.0);
+        assert_eq!(
+            NiftiScale::fit(&[f64::NAN], DataType::I16),
+            NiftiScale::IDENTITY
+        );
+    }
+
+    #[test]
+    fn scaled_nifti1_round_trip_is_within_half_a_step() {
+        let dir = temp_dir("scale-v1");
+        let img = ramp();
+        let values: Vec<f64> = img.data().iter().map(|&v| f64::from(v)).collect();
+        let scale = NiftiScale::fit(&values, DataType::I16);
+        let path = dir.join("scaled.nii.gz");
+        write_image_scaled(&path, &img, DataType::I16, scale).unwrap();
+
+        // The scale is in the header at the NIfTI-1 offsets 112 and 116.
+        let raw = gunzip(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(
+            f64::from(LittleEndian::read_f32(&raw[112..116])),
+            scale.slope
+        );
+        assert_eq!(
+            f64::from(LittleEndian::read_f32(&raw[116..120])),
+            scale.intercept
+        );
+
+        let back: Image<f32> = read_image(&path).unwrap();
+        let tol = scale.slope / 2.0 + 1e-6;
+        for (got, want) in back.data().iter().zip(img.data()) {
+            assert!(
+                (f64::from(*got) - f64::from(*want)).abs() <= tol,
+                "{got} vs {want}"
+            );
+        }
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn scaled_nifti2_header_round_trips() {
+        let dir = temp_dir("scale-v2");
+        let img = ramp();
+        let values: Vec<f64> = img.data().iter().map(|&v| f64::from(v)).collect();
+        let scale = NiftiScale::fit(&values, DataType::U16);
+        let bytes =
+            nifti::encode_scaled(&img, DataType::U16, 2, Some((scale.slope, scale.intercept)))
+                .unwrap();
+        // NIfTI-2 stores the scale as f64 at offsets 176 and 184.
+        assert_eq!(LittleEndian::read_f64(&bytes[176..184]), scale.slope);
+        assert_eq!(LittleEndian::read_f64(&bytes[184..192]), scale.intercept);
+        let path = dir.join("scaled2.nii");
+        fs::write(&path, bytes).unwrap();
+        let back: Image<f32> = read_image(&path).unwrap();
+        let tol = scale.slope / 2.0 + 1e-6;
+        for (got, want) in back.data().iter().zip(img.data()) {
+            assert!(
+                (f64::from(*got) - f64::from(*want)).abs() <= tol,
+                "{got} vs {want}"
+            );
+        }
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn scaled_writer_rejects_formats_without_a_scale_field() {
+        let dir = temp_dir("scale-ext");
+        let img = ramp();
+        let err = write_image_scaled(
+            dir.join("x.nrrd"),
+            &img,
+            DataType::I16,
+            NiftiScale::IDENTITY,
+        );
+        assert!(matches!(err, Err(Error::Unsupported(_))));
+        let bad = NiftiScale {
+            slope: 0.0,
+            intercept: 0.0,
+        };
+        let err = write_image_scaled(dir.join("x.nii"), &img, DataType::I16, bad);
+        assert!(matches!(err, Err(Error::Unsupported(_))));
         fs::remove_dir_all(&dir).ok();
     }
 }

@@ -285,8 +285,30 @@ fn build_geometry(
 
 /// Serialises an image as NIfTI-1 (`version == 1`) or NIfTI-2 (`version == 2`).
 pub(crate) fn encode<T: Pixel>(image: &Image<T>, dt: DataType, version: u8) -> Result<Vec<u8>> {
-    let mut h = header(image.shape(), image.geometry(), dt, version)?;
-    h.extend_from_slice(&datatype::encode(dt, Endian::Little, image.data()));
+    encode_scaled(image, dt, version, None)
+}
+
+/// Like [`encode`], with an optional `(slope, intercept)` scale. Each value `v` is
+/// stored as `(v - intercept) / slope`, rounded and saturated into `dt`, and the
+/// scale is written to the header so that readers recover `raw * slope + intercept`.
+pub(crate) fn encode_scaled<T: Pixel>(
+    image: &Image<T>,
+    dt: DataType,
+    version: u8,
+    scale: Option<(f64, f64)>,
+) -> Result<Vec<u8>> {
+    let mut h = header_scaled(image.shape(), image.geometry(), dt, version, scale)?;
+    match scale {
+        None => h.extend_from_slice(&datatype::encode(dt, Endian::Little, image.data())),
+        Some((slope, inter)) => {
+            let raw: Vec<f64> = image
+                .data()
+                .iter()
+                .map(|v| (v.to_f64() - inter) / slope)
+                .collect();
+            h.extend_from_slice(&datatype::encode(dt, Endian::Little, &raw));
+        }
+    }
     Ok(h)
 }
 
@@ -294,6 +316,17 @@ pub(crate) fn encode<T: Pixel>(image: &Image<T>, dt: DataType, version: u8) -> R
 /// The result ends with the 4-byte extension slot, so voxel data starts at the
 /// returned length. Used by the in-memory and the streaming writers.
 pub(crate) fn header(shape: &[usize], g: &Geometry, dt: DataType, version: u8) -> Result<Vec<u8>> {
+    header_scaled(shape, g, dt, version, None)
+}
+
+/// [`header`] with an optional `(slope, intercept)` scale stored in the header.
+pub(crate) fn header_scaled(
+    shape: &[usize],
+    g: &Geometry,
+    dt: DataType,
+    version: u8,
+    scale: Option<(f64, f64)>,
+) -> Result<Vec<u8>> {
     let n = shape.len();
     if !(1..=7).contains(&n) {
         return unsupported("NIfTI supports 1 to 7 dimensions");
@@ -340,6 +373,10 @@ pub(crate) fn header(shape: &[usize], g: &Geometry, dt: DataType, version: u8) -
             LittleEndian::write_f32(&mut h[76 + 4 * i..80 + 4 * i], *v as f32);
         }
         LittleEndian::write_f32(&mut h[108..112], vox_offset as f32);
+        if let Some((slope, inter)) = scale {
+            LittleEndian::write_f32(&mut h[112..116], slope as f32); // scl_slope
+            LittleEndian::write_f32(&mut h[116..120], inter as f32); // scl_inter
+        }
         h[123] = 2; // xyzt_units: millimetres
         write_text(&mut h[148..228], "tpt-imaging");
         LittleEndian::write_i16(&mut h[254..256], 1); // sform_code: scanner
@@ -364,6 +401,10 @@ pub(crate) fn header(shape: &[usize], g: &Geometry, dt: DataType, version: u8) -
             LittleEndian::write_f64(&mut h[104 + 8 * i..112 + 8 * i], *v);
         }
         LittleEndian::write_i64(&mut h[168..176], vox_offset as i64);
+        if let Some((slope, inter)) = scale {
+            LittleEndian::write_f64(&mut h[176..184], slope); // scl_slope
+            LittleEndian::write_f64(&mut h[184..192], inter); // scl_inter
+        }
         write_text(&mut h[240..320], "tpt-imaging");
         LittleEndian::write_i32(&mut h[348..352], 1); // sform_code: scanner
         LittleEndian::write_i32(&mut h[500..504], 2); // xyzt_units: millimetres
