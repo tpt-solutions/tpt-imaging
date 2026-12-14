@@ -67,7 +67,7 @@ Rules for every task: no FFI, no Apache-only / copyleft dependencies, `cargo den
 - [x] Decide and document the coordinate convention (RAS/LPS, voxel center vs corner) (ADR-004 accepted: RAS+ world, voxel centres)
 
 ### Test data and validation policy
-- [ ] Create synthetic phantom generators (spheres, cubes, Shepp-Logan, tori for topology tests)
+- [x] Create synthetic phantom generators (spheres, cubes, Shepp-Logan, tori for topology tests): in `tpt-imaging-core/src/phantom.rs`. Now extended by the head phantom below (in progress).
 - [~] Audit licenses of candidate public sample DICOM/NIfTI data; keep only CC0/public-domain/permissive items. Audit run 2026-12-15 (`docs/test-data-audit.md`): nothing pinned. pydicom-data, nibabel test data, NIfTI-1 samples and ANTs templates are blocked (no data licence stated, or PDDL-1.0). Still open: one OpenNeuro CC0 dataset to check, and whether PDDL-1.0 joins the allowed list (needs maintainer decision).
 - [ ] Audit MNI152 license terms; decide whether it may be bundled, downloaded on demand, or user-supplied
 - [ ] Audit Desikan-Killiany atlas / label data license; keep out of repo unless clearly permitted
@@ -340,6 +340,14 @@ Scope and decisions: see `docs/phase5-scope.md`, ADR-005 (in-house numerics) and
 - [ ] Wheels and CI for Linux and macOS, so the Python examples run on other platforms (only the Windows wheel is verified today)
 - [ ] Examples for the mesh and topology tools (the pial phantom pipeline as a runnable example)
 - [ ] Sanity check in the Python example for the surface count against an analytic sphere (currently printed, not asserted)
+
+### Built-in synthetic dataset (plan: `glistening-questing-dragon.md`)
+- [ ] Stage 1, core: `phantom::head` with skull and scalp labels (4, 5), optional partial volume (block-average, majority label; shared with `pial_partial_volume.rs`), and Rician or Gaussian noise. Tests: determinism, nesting order along a ray, brain identical to `tissue`, partial volume 1 equals direct, Rician non-negative.
+- [ ] Stage 2, process: `phantom_pair` module with `deformed_pair` (smooth random diffeomorphism via `DisplacementField::exp` and `warp_image`) and `rigid_pair`. Tests: warping back reproduces the fixed image within a stated tolerance; Jacobian determinant positive.
+- [ ] Stage 3, Python: `phantom_fns.rs` exposing `head`, `deformed_pair`, `rigid_pair`, `sphere`, `torus`, `shepp_logan`; stubs; `tests/test_phantom.py`.
+- [ ] Stage 4, CLI: `tptimg phantom head` and `tptimg phantom pair` with `--seed`, `--noise`, `--bias`, `--partial-volume`, `--labels`, `--displacement`; man pages and completions; integration tests.
+- [ ] Stage 5, examples and docs: point `pipeline.sh` and `quickstart.py` at the generator; add `segment_and_surface.py` and `register.py`; write `docs/synthetic-data.md` with an honest limits section; update changelogs.
+- [ ] Final verification: fmt, clippy, workspace tests, `cargo deny`, fresh wheel in a venv with pytest, every example run end to end.
 
 ### Pipeline and integration
 - [ ] `tptimg recon` end-to-end command (DICOM -> surfaces + stats)
