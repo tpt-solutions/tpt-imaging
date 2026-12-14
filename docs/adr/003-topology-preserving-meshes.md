@@ -1,6 +1,6 @@
 # ADR-003: Topology-preserving mesh extraction
 
-- **Status:** Accepted
+- **Status:** Accepted. Its rationale is superseded by ADR-007. No topology-preserving extractor is implemented yet; the current marching cubes is watertight but does not guarantee genus 0.
 
 ## Decision
 
