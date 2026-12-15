@@ -98,6 +98,15 @@ const KNOWN_VRS: &[[u8; 2]] = &[
 ];
 
 /// A transfer syntax this reader can parse.
+///
+/// ```
+/// use tpt_imaging_io::dicom::TransferSyntax;
+/// let ts = TransferSyntax::from_uid("1.2.840.10008.1.2.1").unwrap();
+/// assert_eq!(ts, TransferSyntax::ExplicitLittle);
+/// assert_eq!(ts.uid(), "1.2.840.10008.1.2.1");
+/// // JPEG 2000 is not decoded by this reader.
+/// assert!(TransferSyntax::from_uid("1.2.840.10008.1.2.4.91").is_none());
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum TransferSyntax {
@@ -179,6 +188,16 @@ pub struct DicomOptions {
 }
 
 /// Patient identifying tags. Present in the metadata unless `skip_phi` is set.
+///
+/// ```
+/// use tpt_imaging_io::dicom::PatientTags;
+/// let tags = PatientTags {
+///     name: "DOE^JANE".to_string(),
+///     ..Default::default()
+/// };
+/// // Debug output never shows the stored values.
+/// assert_eq!(format!("{tags:?}"), "PatientTags { <redacted> }");
+/// ```
 #[derive(Clone, PartialEq, Eq, Default)]
 pub struct PatientTags {
     /// Patient's name, as stored (PN format).
@@ -198,6 +217,14 @@ impl fmt::Debug for PatientTags {
 }
 
 /// Descriptive metadata of a DICOM series or single file.
+///
+/// ```no_run
+/// use tpt_imaging_io::dicom::{read_dicom_series, DicomOptions};
+/// let series = read_dicom_series::<i16>("scan/", None, &DicomOptions::default())?;
+/// let meta = &series.metadata;
+/// println!("{} {}", meta.modality, meta.series_description);
+/// # Ok::<(), tpt_imaging_io::Error>(())
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DicomMetadata {
     /// SeriesInstanceUID, empty for single files without one.
@@ -215,6 +242,16 @@ pub struct DicomMetadata {
 }
 
 /// A decoded DICOM series or single file.
+///
+/// ```no_run
+/// use tpt_imaging_io::dicom::{read_dicom_series, DicomOptions};
+/// let series = read_dicom_series::<i16>("scan/", None, &DicomOptions::default())?;
+/// println!("{:?}", series.image.shape());
+/// for w in &series.warnings {
+///     eprintln!("warning: {w}");
+/// }
+/// # Ok::<(), tpt_imaging_io::Error>(())
+/// ```
 #[derive(Debug, Clone)]
 pub struct DicomSeries<T: Pixel> {
     /// Voxels in RAS+ geometry. Axes are columns, rows and slices.
@@ -226,6 +263,13 @@ pub struct DicomSeries<T: Pixel> {
 }
 
 /// One series found in a directory.
+///
+/// ```no_run
+/// for s in tpt_imaging_io::dicom::list_dicom_series("scan/")? {
+///     println!("{} {} slices", s.modality, s.slice_count);
+/// }
+/// # Ok::<(), tpt_imaging_io::Error>(())
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SeriesSummary {
     /// SeriesInstanceUID.

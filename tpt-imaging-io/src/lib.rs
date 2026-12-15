@@ -60,6 +60,12 @@ pub use slab::{NiftiWriter, SlabReader};
 use datatype::Endian;
 
 /// A supported on-disk image format.
+///
+/// ```
+/// use tpt_imaging_io::Format;
+/// assert_eq!(Format::Nifti1.to_string(), "NIfTI-1");
+/// assert_ne!(Format::Nrrd, Format::Analyze);
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Format {
     /// NIfTI-1 single file (`.nii`, optionally gzipped).
@@ -84,6 +90,12 @@ impl fmt::Display for Format {
 }
 
 /// Header-level description of an image file. No voxel data is decoded.
+///
+/// ```no_run
+/// let info = tpt_imaging_io::inspect("scan.nii.gz")?;
+/// println!("{} {:?} gzip={}", info.format, info.shape, info.gzip);
+/// # Ok::<(), tpt_imaging_io::Error>(())
+/// ```
 #[derive(Debug, Clone, PartialEq)]
 pub struct ImageInfo {
     /// Format the file was detected as.

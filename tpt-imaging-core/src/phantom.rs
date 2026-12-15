@@ -193,6 +193,14 @@ impl Default for TissueOptions {
 }
 
 /// Output of [`tissue`].
+///
+/// ```
+/// use tpt_imaging_core::phantom::{tissue, TissueOptions};
+/// let p = tissue::<f32>(&[24, 24, 24], &TissueOptions::default()).unwrap();
+/// // Labels and bias share the grid of the intensity image.
+/// assert_eq!(p.labels.shape(), p.intensity.shape());
+/// assert_eq!(p.labels.get(&[12, 12, 12]).unwrap(), 3);
+/// ```
 #[derive(Debug, Clone, PartialEq)]
 pub struct TissuePhantom<T: Pixel> {
     /// Observed intensities: tissue mean times bias, plus noise.
@@ -314,6 +322,14 @@ impl Default for HeadOptions {
 
 /// Output of [`head`]. Labels: 0 background, 1 CSF, 2 grey matter, 3 white matter,
 /// 4 skull, 5 scalp.
+///
+/// ```
+/// use tpt_imaging_core::phantom::{head, HeadOptions};
+/// let p = head::<f32>(&[32, 32, 32], &HeadOptions::default()).unwrap();
+/// // The brain sits at the centre; labels 4 and 5 are skull and scalp outside it.
+/// assert_eq!(p.labels.get(&[16, 16, 16]).unwrap(), 3);
+/// assert_eq!(p.labels.shape(), p.bias.shape());
+/// ```
 #[derive(Debug, Clone, PartialEq)]
 pub struct HeadPhantom<T: Pixel> {
     /// Observed intensities: tissue mean times bias, plus noise.

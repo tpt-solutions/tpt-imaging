@@ -3,6 +3,12 @@
 use std::fmt;
 
 /// Errors from reading or writing image files.
+///
+/// ```
+/// use tpt_imaging_io::Error;
+/// let err = tpt_imaging_io::inspect("does-not-exist.nii").unwrap_err();
+/// assert!(matches!(err, Error::Io(_)));
+/// ```
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum Error {
@@ -81,6 +87,19 @@ impl From<tpt_imaging_core::Error> for Error {
 }
 
 /// Result alias for the I/O crate.
+///
+/// ```
+/// use tpt_imaging_io::{Error, Result};
+/// fn check_header(ok: bool) -> Result<()> {
+///     if ok {
+///         Ok(())
+///     } else {
+///         Err(Error::Invalid("bad magic".to_string()))
+///     }
+/// }
+/// assert!(check_header(true).is_ok());
+/// assert!(matches!(check_header(false), Err(Error::Invalid(_))));
+/// ```
 pub type Result<T> = std::result::Result<T, Error>;
 
 /// Builds an [`Error::Invalid`] from a message.
