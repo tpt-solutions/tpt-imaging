@@ -283,6 +283,66 @@ fn build_geometry(
     Ok(Geometry::new(spacing, origin, dir)?)
 }
 
+/// A NIfTI header extension: an application-defined code and its payload.
+///
+/// Extensions sit between the header and the voxel data. The standard requires
+/// each block to be a multiple of 16 bytes, so the payload is zero-padded when
+/// written. A read therefore returns the padded length, because the file does
+/// not record the true length.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NiftiExtension {
+    /// Extension code (`ecode`). Codes are assigned by the NIfTI project.
+    pub code: i32,
+    /// Payload bytes.
+    pub data: Vec<u8>,
+}
+
+/// Serialises extension blocks, little-endian, each padded to a 16-byte multiple.
+fn extension_bytes(exts: &[NiftiExtension]) -> Result<Vec<u8>> {
+    let mut out = Vec::new();
+    for e in exts {
+        let total = (8 + e.data.len()).div_ceil(16) * 16;
+        if total > i32::MAX as usize {
+            return unsupported("NIfTI header extension is too large");
+        }
+        let mut block = vec![0u8; total];
+        LittleEndian::write_i32(&mut block[0..4], total as i32);
+        LittleEndian::write_i32(&mut block[4..8], e.code);
+        block[8..8 + e.data.len()].copy_from_slice(&e.data);
+        out.extend_from_slice(&block);
+    }
+    Ok(out)
+}
+
+/// Reads the extension blocks from the bytes of a NIfTI-1 or NIfTI-2 file.
+/// Returns an empty list when the extension flag is clear.
+pub(crate) fn extensions(bytes: &[u8]) -> Result<Vec<NiftiExtension>> {
+    let (_, endian, hlen) = detect(bytes)?;
+    if bytes.len() < hlen + 4 || bytes[hlen] == 0 {
+        return Ok(Vec::new());
+    }
+    let end = parse(bytes)?.data_offset.min(bytes.len());
+    let r = Rd {
+        b: bytes,
+        e: endian,
+    };
+    let mut out = Vec::new();
+    let mut pos = hlen + 4;
+    while pos + 8 <= end {
+        let esize = r.i32(pos);
+        if esize < 8 || esize % 16 != 0 || pos + esize as usize > end {
+            return invalid("NIfTI header extension block is malformed");
+        }
+        let size = esize as usize;
+        out.push(NiftiExtension {
+            code: r.i32(pos + 4),
+            data: bytes[pos + 8..pos + size].to_vec(),
+        });
+        pos += size;
+    }
+    Ok(out)
+}
+
 /// Serialises an image as NIfTI-1 (`version == 1`) or NIfTI-2 (`version == 2`).
 pub(crate) fn encode<T: Pixel>(image: &Image<T>, dt: DataType, version: u8) -> Result<Vec<u8>> {
     encode_scaled(image, dt, version, None)
@@ -297,7 +357,18 @@ pub(crate) fn encode_scaled<T: Pixel>(
     version: u8,
     scale: Option<(f64, f64)>,
 ) -> Result<Vec<u8>> {
-    let mut h = header_scaled(image.shape(), image.geometry(), dt, version, scale)?;
+    encode_full(image, dt, version, scale, &[])
+}
+
+/// [`encode_scaled`] with header extensions written between the header and the voxels.
+pub(crate) fn encode_full<T: Pixel>(
+    image: &Image<T>,
+    dt: DataType,
+    version: u8,
+    scale: Option<(f64, f64)>,
+    exts: &[NiftiExtension],
+) -> Result<Vec<u8>> {
+    let mut h = header_full(image.shape(), image.geometry(), dt, version, scale, exts)?;
     match scale {
         None => h.extend_from_slice(&datatype::encode(dt, Endian::Little, image.data())),
         Some((slope, inter)) => {
@@ -327,6 +398,19 @@ pub(crate) fn header_scaled(
     version: u8,
     scale: Option<(f64, f64)>,
 ) -> Result<Vec<u8>> {
+    header_full(shape, g, dt, version, scale, &[])
+}
+
+/// [`header_scaled`] with header extensions. The extension flag is set and the
+/// blocks follow the 4-byte slot, so `vox_offset` moves past them.
+pub(crate) fn header_full(
+    shape: &[usize],
+    g: &Geometry,
+    dt: DataType,
+    version: u8,
+    scale: Option<(f64, f64)>,
+    exts: &[NiftiExtension],
+) -> Result<Vec<u8>> {
     let n = shape.len();
     if !(1..=7).contains(&n) {
         return unsupported("NIfTI supports 1 to 7 dimensions");
@@ -335,7 +419,8 @@ pub(crate) fn header_scaled(
         return unsupported("dimension too large for NIfTI-1 (use NIfTI-2)");
     }
     let hlen = if version == 1 { V1_HEADER } else { V2_HEADER };
-    let vox_offset = hlen + 4;
+    let ext = extension_bytes(exts)?;
+    let vox_offset = hlen + 4 + ext.len();
     let mut h = vec![0u8; vox_offset];
     let spacing = g.spacing();
     let origin = g.origin();
@@ -415,6 +500,10 @@ pub(crate) fn header_scaled(
             }
         }
         h[4..12].copy_from_slice(b"n+2\0\r\n\x1a\n");
+    }
+    if !ext.is_empty() {
+        h[hlen] = 1;
+        h[hlen + 4..].copy_from_slice(&ext);
     }
 
     Ok(h)

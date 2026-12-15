@@ -55,6 +55,7 @@ pub use displacement::{read_displacement, write_displacement};
 pub use error::{Error, Result};
 #[cfg(feature = "mmap")]
 pub use mmap::MappedVolume;
+pub use nifti::NiftiExtension;
 pub use slab::{NiftiWriter, SlabReader};
 
 use datatype::Endian;
@@ -388,6 +389,58 @@ fn int_range(dt: DataType) -> Option<(f64, f64)> {
     })
 }
 
+/// Writes a NIfTI-1 file (`.nii` or `.nii.gz`) with header extensions between
+/// the header and the voxels. Extensions are dropped by [`write_image`].
+#[allow(clippy::case_sensitive_file_extension_comparisons)]
+pub fn write_nifti_with_extensions<T: Pixel>(
+    path: impl AsRef<Path>,
+    image: &Image<T>,
+    dt: DataType,
+    extensions: &[NiftiExtension],
+) -> Result<()> {
+    let raw = nifti::encode_full(image, dt, 1, None, extensions)?;
+    write_nifti_file(path.as_ref(), &raw)
+}
+
+/// [`write_nifti_with_extensions`] for NIfTI-2 files, which hold dimensions above 32767.
+#[allow(clippy::case_sensitive_file_extension_comparisons)]
+pub fn write_nifti2_with_extensions<T: Pixel>(
+    path: impl AsRef<Path>,
+    image: &Image<T>,
+    dt: DataType,
+    extensions: &[NiftiExtension],
+) -> Result<()> {
+    let raw = nifti::encode_full(image, dt, 2, None, extensions)?;
+    write_nifti_file(path.as_ref(), &raw)
+}
+
+/// Reads the header extensions of a NIfTI-1 or NIfTI-2 file, gzipped or not.
+/// Voxel data is not decoded.
+pub fn read_nifti_extensions(path: impl AsRef<Path>) -> Result<Vec<NiftiExtension>> {
+    let raw = fs::read(path)?;
+    let bytes = if is_gzip(&raw) { gunzip(&raw)? } else { raw };
+    nifti::extensions(&bytes)
+}
+
+/// Writes NIfTI bytes to a `.nii` or `.nii.gz` path.
+#[allow(clippy::case_sensitive_file_extension_comparisons)]
+fn write_nifti_file(path: &Path, raw: &[u8]) -> Result<()> {
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    if name.ends_with(".nii.gz") {
+        fs::write(path, gzip(raw)?)?;
+    } else if name.ends_with(".nii") {
+        fs::write(path, raw)?;
+    } else {
+        return Err(Error::Unsupported(
+            "NIfTI output must end in .nii or .nii.gz".into(),
+        ));
+    }
+    Ok(())
+}
+
 /// Writes an image as NIfTI-1 (`.nii` or `.nii.gz`) with a scale in the header.
 ///
 /// Each value `v` is stored as `(v - intercept) / slope`, rounded and saturated into
@@ -694,6 +747,114 @@ mod scale_tests {
         };
         let err = write_image_scaled(dir.join("x.nii"), &img, DataType::I16, bad);
         assert!(matches!(err, Err(Error::Unsupported(_))));
+        fs::remove_dir_all(&dir).ok();
+    }
+}
+
+#[cfg(test)]
+mod extension_tests {
+    use super::*;
+    use byteorder::{ByteOrder, LittleEndian};
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("tpt-io-ext-{tag}-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn volume() -> Image<f32> {
+        Image::from_vec(&[5, 4, 3], (0..60).map(|v| v as f32 * 0.5).collect()).unwrap()
+    }
+
+    fn two_extensions() -> Vec<NiftiExtension> {
+        vec![
+            NiftiExtension {
+                code: 4,
+                data: b"hello".to_vec(),
+            },
+            NiftiExtension {
+                code: 42,
+                data: (0..16).collect(),
+            },
+        ]
+    }
+
+    #[test]
+    fn nifti1_extensions_round_trip_and_move_the_voxel_offset() {
+        let dir = temp_dir("v1");
+        let path = dir.join("ext.nii");
+        let img = volume();
+        write_nifti_with_extensions(&path, &img, DataType::F32, &two_extensions()).unwrap();
+        let raw = fs::read(&path).unwrap();
+        // Header 348 + flag 4 + block of 8+5 padded to 16 + block of 8+16 padded to 32.
+        assert_eq!(
+            LittleEndian::read_f32(&raw[108..112]) as usize,
+            348 + 4 + 16 + 32
+        );
+        assert_eq!(raw[348], 1, "extension flag");
+
+        let got = read_nifti_extensions(&path).unwrap();
+        assert_eq!(got.len(), 2);
+        assert_eq!(got[0].code, 4);
+        assert_eq!(&got[0].data[..5], b"hello");
+        assert_eq!(got[0].data.len(), 8);
+        assert_eq!(got[1].code, 42);
+        // 8 + 16 bytes pad to 32, so the read returns 24 payload bytes.
+        assert_eq!(got[1].data.len(), 24);
+        assert_eq!(&got[1].data[..16], (0..16).collect::<Vec<u8>>().as_slice());
+
+        let back: Image<f32> = read_image(&path).unwrap();
+        assert_eq!(back.data(), img.data());
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn nifti2_gzipped_extensions_round_trip() {
+        let dir = temp_dir("v2");
+        let path = dir.join("ext.nii.gz");
+        let img = volume();
+        write_nifti2_with_extensions(&path, &img, DataType::F32, &two_extensions()).unwrap();
+        let got = read_nifti_extensions(&path).unwrap();
+        assert_eq!(got.iter().map(|e| e.code).collect::<Vec<_>>(), vec![4, 42]);
+        let back: Image<f32> = read_image(&path).unwrap();
+        assert_eq!(back.data(), img.data());
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn files_without_extensions_report_none() {
+        let dir = temp_dir("none");
+        let path = dir.join("plain.nii");
+        write_image(&path, &volume(), DataType::F32).unwrap();
+        let got = read_nifti_extensions(&path).unwrap();
+        assert_eq!(got, Vec::new());
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn malformed_extension_block_is_rejected() {
+        let dir = temp_dir("bad");
+        let path = dir.join("bad.nii");
+        write_nifti_with_extensions(&path, &volume(), DataType::F32, &two_extensions()).unwrap();
+        let mut raw = fs::read(&path).unwrap();
+        // Make the first block's size 20, which is not a multiple of 16.
+        LittleEndian::write_i32(&mut raw[352..356], 20);
+        fs::write(&path, &raw).unwrap();
+        assert!(read_nifti_extensions(&path).is_err());
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn extensions_need_a_nifti_output_name() {
+        let dir = temp_dir("name");
+        let err = write_nifti_with_extensions(
+            dir.join("vol.nrrd"),
+            &volume(),
+            DataType::F32,
+            &two_extensions(),
+        )
+        .unwrap_err();
+        assert!(matches!(err, Error::Unsupported(_)), "{err}");
         fs::remove_dir_all(&dir).ok();
     }
 }
