@@ -62,6 +62,18 @@ impl Default for TissueOptions {
 }
 
 /// Output of [`classify_tissue`]. Index 0 is CSF, 1 grey matter and 2 white matter.
+///
+/// ```
+/// use tpt_imaging_core::phantom::{sphere, tissue, TissueOptions as PhantomOptions};
+/// use tpt_imaging_process::{classify_tissue, TissueOptions};
+/// let phantom_options = PhantomOptions { bias_strength: 0.0, ..Default::default() };
+/// let p = tissue::<f64>(&[24, 24, 24], &phantom_options).unwrap();
+/// let mask = sphere::<u8>(&[24, 24, 24], &[12.0, 12.0, 12.0], 8.0, 1.0).unwrap();
+/// let r = classify_tissue(&p.intensity, &mask, &TissueOptions::default()).unwrap();
+/// // Centre voxel is white matter; voxels outside the mask are unlabelled.
+/// assert_eq!(r.labels.get(&[12, 12, 12]).unwrap(), 3);
+/// assert_eq!(r.labels.get(&[0, 0, 0]).unwrap(), 0);
+/// ```
 #[derive(Debug, Clone, PartialEq)]
 pub struct TissueResult {
     /// Posterior probability of each class, zero outside the mask.

@@ -29,6 +29,14 @@ use tpt_imaging_core::{Error as CoreError, Image, Pixel};
 use crate::{fill_holes, to_f64s};
 
 /// Errors from topology checks and correction.
+///
+/// ```
+/// use tpt_imaging_core::phantom::sphere;
+/// use tpt_imaging_process::{correct_mask_topology, TopologyError};
+/// // A mask with no foreground voxels has no surface to check.
+/// let empty = sphere::<u8>(&[8, 8, 8], &[4.0, 4.0, 4.0], 2.0, 0.0).unwrap();
+/// assert_eq!(correct_mask_topology(&empty, 0).unwrap_err(), TopologyError::Empty);
+/// ```
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub enum TopologyError {
@@ -79,6 +87,16 @@ impl fmt::Display for TopologyError {
 impl std::error::Error for TopologyError {}
 
 /// A mask after correction, with the number of voxels changed.
+///
+/// ```
+/// use tpt_imaging_core::phantom::sphere;
+/// use tpt_imaging_process::correct_mask_topology;
+/// // A solid ball is genus 0 already, so nothing is filled or removed.
+/// let ball = sphere::<u8>(&[16, 16, 16], &[8.0, 8.0, 8.0], 5.0, 1.0).unwrap();
+/// let c = correct_mask_topology(&ball, 100).unwrap();
+/// assert_eq!(c.euler, vec![1]);
+/// assert_eq!((c.voxels_filled, c.voxels_removed), (0, 0));
+/// ```
 #[derive(Debug, Clone, PartialEq)]
 pub struct CorrectedMask {
     /// Binary mask after correction: 1 is foreground, 0 is background.

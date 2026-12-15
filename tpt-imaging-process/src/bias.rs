@@ -62,6 +62,19 @@ impl Default for N4Options {
 }
 
 /// Output of [`n4_bias_correct`].
+///
+/// ```
+/// use tpt_imaging_core::phantom::{tissue, TissueOptions};
+/// use tpt_imaging_process::{n4_bias_correct, N4Options};
+/// let p = tissue::<f64>(&[24, 24, 24], &TissueOptions::default()).unwrap();
+/// let res = n4_bias_correct(&p.intensity, None, &N4Options::default()).unwrap();
+/// // The bias field is defined on every voxel, and corrected = observed / bias.
+/// assert_eq!(res.bias.shape(), p.intensity.shape());
+/// let c = res.corrected.get(&[12, 12, 12]).unwrap();
+/// let b = res.bias.get(&[12, 12, 12]).unwrap();
+/// let observed = p.intensity.get(&[12, 12, 12]).unwrap();
+/// assert!((c * b - observed).abs() < 1e-6 * observed.abs());
+/// ```
 #[derive(Debug, Clone, PartialEq)]
 pub struct N4Result {
     /// The corrected image, `observed / bias`. Voxels with value `<= 0` are kept as zero.

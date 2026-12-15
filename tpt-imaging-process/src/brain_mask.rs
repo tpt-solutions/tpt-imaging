@@ -184,6 +184,18 @@ fn largest_component(mask: &Image<u8>) -> Result<Image<u8>> {
 /// transform (for example with [`crate::register`] or [`crate::diffeomorphic_demons`])
 /// and must give it in this direction. Invert a registration that maps the
 /// other way.
+///
+/// ```
+/// use tpt_imaging_core::{phantom, Affine};
+/// use tpt_imaging_process::{atlas_brain_mask, AtlasTransform};
+/// let atlas = phantom::sphere::<u8>(&[16, 16, 16], &[8.0, 8.0, 8.0], 4.0, 1.0).unwrap();
+/// let subject = phantom::sphere::<f32>(&[16, 16, 16], &[8.0, 8.0, 8.0], 4.0, 1.0).unwrap();
+/// // The identity map puts the atlas on the subject grid unchanged.
+/// let id = Affine::identity(3).unwrap();
+/// let mask = atlas_brain_mask(&subject, &atlas, AtlasTransform::Affine(&id)).unwrap();
+/// assert_eq!(mask.get(&[8, 8, 8]).unwrap(), 1);
+/// assert_eq!(mask.get(&[0, 0, 0]).unwrap(), 0);
+/// ```
 #[derive(Debug, Clone, Copy)]
 pub enum AtlasTransform<'a> {
     /// Affine map `x -> M x + t` on voxel indices.

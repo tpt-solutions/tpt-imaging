@@ -5,6 +5,16 @@ use tpt_imaging_core::{Error, Image, Pixel, Result};
 use crate::{from_f64s, to_f64s};
 
 /// Result of [`wm_peak_match`].
+///
+/// ```
+/// use tpt_imaging_core::phantom::{tissue, TissueOptions};
+/// use tpt_imaging_process::wm_peak_match;
+/// let img = tissue::<f64>(&[24, 24, 24], &TissueOptions::default()).unwrap().intensity;
+/// let r = wm_peak_match(&img, 100.0, 1000.0, 64).unwrap();
+/// // The scale maps the fitted peak onto the target.
+/// assert!((r.scale * r.peak - 1000.0).abs() < 1e-9);
+/// assert_eq!(r.image.shape(), img.shape());
+/// ```
 #[derive(Debug, Clone, PartialEq)]
 pub struct PeakMatch {
     /// The rescaled image, `input * scale`.
