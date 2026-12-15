@@ -107,7 +107,7 @@ Rules for every task: no FFI, no Apache-only / copyleft dependencies, `cargo den
 - [x] DICOM file parsing (in-house parser; the `dicom` crate was evaluated and not adopted, so no new licence to confirm)
 - [x] Transfer syntaxes: implicit VR LE, explicit VR LE/BE (plus deflated explicit LE)
 - [x] Encapsulated pixel data: RLE Lossless (8/16-bit, one sample per pixel)
-- [ ] Encapsulated pixel data: JPEG baseline/extended and JPEG Lossless (in-house decoders: baseline and extended 8/12-bit sequential, lossless 2-16 bit done; progressive SOF2 8/12-bit decoder done and bit-exact against Pillow baseline twins, but not yet mapped to a DICOM transfer syntax because the progressive UID has not been verified offline; the 12-bit path is tested only with a synthetic encoder)
+- [ ] Encapsulated pixel data: JPEG baseline/extended and JPEG Lossless (in-house decoders: baseline and extended 8/12-bit sequential, lossless 2-16 bit done; progressive SOF2 8/12-bit decoder done, bit-exact against Pillow baseline twins, and mapped to DICOM 1.2.840.10008.1.2.4.55 (retired; UID confirmed by two secondary sources only, not in the current PS3.5 text, so confirm against the retired-syntax tables); the 12-bit path is tested only with a synthetic encoder)
 - [ ] Evaluate pure-Rust JPEG2000 decoders against license and zero-FFI policy (decision recorded in ADR; if none qualify, defer to Backlog)
 - [x] Series discovery and grouping (SeriesInstanceUID, ImageOrientationPatient)
 - [x] Slice sorting by position, slice spacing computation, gantry tilt / non-uniform spacing handling (non-uniform spacing is a typed error; tilt is a warning)
