@@ -529,7 +529,10 @@ mod head_tests {
         assert_eq!(head::<f64>(&shape, &zero).unwrap(), direct);
     }
 
+    // Skipped under Miri: ~370k sub-voxel evaluations is too slow to interpret,
+    // and the test checks numeric tolerances rather than memory safety.
     #[test]
+    #[cfg_attr(miri, ignore)]
     fn partial_volume_changes_boundaries_but_keeps_tissue_fractions() {
         let shape = [24, 24, 24];
         let blurred = HeadOptions {
