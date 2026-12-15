@@ -7,7 +7,8 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use tpt_imaging_process::{
-    self as process, Metric, Registration, RegistrationOptions, SavedTransform, TransformKind,
+    self as process, Metric, Registration, RegistrationOptions, Sampling, SavedTransform,
+    TransformKind,
 };
 
 use crate::array::{
@@ -115,6 +116,39 @@ fn parse_transform(name: &str) -> PyResult<TransformKind> {
 
 /// Parses a metric name. `bins` sets the histogram size of the Mattes metric
 /// and is ignored by the others. It must be at least 8.
+/// Parses `sampling`: `"dense"`, `"regular:STEP"` or `"random:FRACTION[:SEED]"`.
+fn parse_sampling(text: &str) -> PyResult<Sampling> {
+    let bad = || {
+        PyValueError::new_err(format!(
+            "unknown sampling '{text}': expected 'dense', 'regular:STEP' (STEP >= 1) or \
+             'random:FRACTION[:SEED]' (0 < FRACTION <= 1)"
+        ))
+    };
+    let mut parts = text.split(':');
+    match parts.next() {
+        Some("dense") if parts.next().is_none() => Ok(Sampling::Dense),
+        Some("regular") => {
+            let step: usize = parts.next().ok_or_else(bad)?.parse().map_err(|_| bad())?;
+            if step == 0 || parts.next().is_some() {
+                return Err(bad());
+            }
+            Ok(Sampling::Regular { step })
+        }
+        Some("random") => {
+            let fraction: f64 = parts.next().ok_or_else(bad)?.parse().map_err(|_| bad())?;
+            let seed: u64 = match parts.next() {
+                Some(s) => s.parse().map_err(|_| bad())?,
+                None => 0,
+            };
+            if parts.next().is_some() || !(fraction > 0.0 && fraction <= 1.0) {
+                return Err(bad());
+            }
+            Ok(Sampling::Random { fraction, seed })
+        }
+        _ => Err(bad()),
+    }
+}
+
 fn parse_metric(name: &str, bins: usize) -> PyResult<Metric> {
     match name {
         "mean_squares" => Ok(Metric::MeanSquares),
@@ -190,7 +224,8 @@ fn load_transform(path: PathBuf) -> PyResult<PyRegistration> {
     tolerance=1e-9,
     centre_init=true,
     fixed_geometry=None,
-    moving_geometry=None
+    moving_geometry=None,
+    sampling="dense"
 ))]
 #[allow(clippy::too_many_arguments)]
 fn register_fn(
@@ -205,6 +240,7 @@ fn register_fn(
     centre_init: bool,
     fixed_geometry: Option<&Bound<'_, PyDict>>,
     moving_geometry: Option<&Bound<'_, PyDict>>,
+    sampling: &str,
 ) -> PyResult<PyRegistration> {
     let mut f = image_from_array(fixed)?;
     let mut m = image_from_array(moving)?;
@@ -219,6 +255,7 @@ fn register_fn(
         max_iterations,
         tolerance,
         centre_init,
+        sampling: parse_sampling(sampling)?,
         ..RegistrationOptions::default()
     };
     if let Some(s) = shrink {

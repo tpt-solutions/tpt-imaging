@@ -369,12 +369,17 @@ def register(
     centre_init: bool = True,
     fixed_geometry: GeometryArg | ImageMeta | None = None,
     moving_geometry: GeometryArg | ImageMeta | None = None,
+    sampling: str = "dense",
 ) -> Registration:
     """Register ``moving`` onto ``fixed`` and return the transform.
 
     Coarse-to-fine Nelder-Mead over a pyramid with downsampling factors ``shrink``
     (default ``[2, 1]``). ``bins`` is the Mattes histogram size (at least 8) and is
     used only by ``metric="mattes_mutual_information"``. Images of any dtype are accepted.
+
+    ``sampling`` chooses the voxels the metric uses at each level: ``"dense"`` (all),
+    ``"regular:STEP"`` (every STEP-th voxel along each axis) or
+    ``"random:FRACTION[:SEED]"`` (about FRACTION of the voxels, repeatable for a seed).
     """
     ...
 

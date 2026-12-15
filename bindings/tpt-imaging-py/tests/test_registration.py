@@ -71,3 +71,27 @@ def test_rigid_3d_returns_4x4_affine():
 def test_unknown_transform_is_rejected():
     with pytest.raises(ValueError):
         tpt.register(np.zeros((4, 4)), np.zeros((4, 4)), transform="shear")
+
+
+@pytest.mark.parametrize("sampling", ["dense", "regular:2", "random:0.5:3"])
+def test_sampling_modes_recover_the_shift(sampling):
+    fixed = gaussian_blob((32, 32), (15.0, 15.0))
+    moving = gaussian_blob((32, 32), (17.0, 14.0))
+    reg = tpt.register(fixed, moving, transform="translation", sampling=sampling)
+    assert reg.params[0] == pytest.approx(2.0, abs=0.3)
+    assert reg.params[1] == pytest.approx(-1.0, abs=0.3)
+
+
+def test_random_sampling_is_repeatable_for_a_seed():
+    fixed = gaussian_blob((32, 32), (15.0, 15.0))
+    moving = gaussian_blob((32, 32), (17.0, 14.0))
+    a = tpt.register(fixed, moving, transform="translation", sampling="random:0.4:9")
+    b = tpt.register(fixed, moving, transform="translation", sampling="random:0.4:9")
+    assert list(a.params) == list(b.params)
+
+
+@pytest.mark.parametrize("bad", ["regular:0", "random:0", "random:1.5", "random:0.5:x", "sparse"])
+def test_bad_sampling_raises_value_error(bad):
+    img = gaussian_blob((16, 16), (8.0, 8.0))
+    with pytest.raises(ValueError):
+        tpt.register(img, img, sampling=bad)

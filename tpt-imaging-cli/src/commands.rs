@@ -80,7 +80,8 @@ pub fn run(command: Command, ui: Ui) -> Result<(), Failure> {
             output,
             transform,
             metric,
-        } => register_cmd(&fixed, &moving, &output, transform, metric, ui),
+            sampling,
+        } => register_cmd(&fixed, &moving, &output, transform, metric, sampling, ui),
         Command::Mesh { command } => match command {
             MeshCommand::Extract { input, output, iso } => extract_mesh(&input, &output, iso, ui),
             MeshCommand::Report { input } => mesh_report(&input),
@@ -404,12 +405,50 @@ fn segment_cmd(
 }
 
 /// `tptimg register`: rigid or translation alignment, written on the fixed grid.
+/// Parses `--sampling`: `dense`, `regular:STEP` or `random:FRACTION[:SEED]`.
+pub fn parse_sampling(text: &str) -> Result<process::Sampling, String> {
+    let mut parts = text.split(':');
+    match parts.next() {
+        Some("dense") if parts.next().is_none() => Ok(process::Sampling::Dense),
+        Some("regular") => {
+            let step = parts
+                .next()
+                .ok_or("regular needs a step, as regular:STEP")?
+                .parse::<usize>()
+                .map_err(|_| "the regular step must be a whole number of at least 1")?;
+            if step == 0 || parts.next().is_some() {
+                return Err("the regular step must be a whole number of at least 1".into());
+            }
+            Ok(process::Sampling::Regular { step })
+        }
+        Some("random") => {
+            let fraction = parts
+                .next()
+                .ok_or("random needs a fraction, as random:FRACTION[:SEED]")?
+                .parse::<f64>()
+                .map_err(|_| "the random fraction must be a number in (0, 1]")?;
+            let seed = match parts.next() {
+                Some(s) => s
+                    .parse::<u64>()
+                    .map_err(|_| "the random seed must be a whole number")?,
+                None => 0,
+            };
+            if parts.next().is_some() || !(fraction > 0.0 && fraction <= 1.0) {
+                return Err("the random fraction must be a number in (0, 1]".into());
+            }
+            Ok(process::Sampling::Random { fraction, seed })
+        }
+        _ => Err("expected dense, regular:STEP or random:FRACTION[:SEED]".into()),
+    }
+}
+
 fn register_cmd(
     fixed: &Path,
     moving: &Path,
     output: &Path,
     transform: Xform,
     metric: MetricArg,
+    sampling: process::Sampling,
     ui: Ui,
 ) -> Result<(), Failure> {
     let mut progress = ui.progress(4);
@@ -430,6 +469,7 @@ fn register_cmd(
             MetricArg::Ncc => process::Metric::NormalizedCrossCorrelation,
             MetricArg::Mattes => process::Metric::MattesMutualInformation { bins: 32 },
         },
+        sampling,
         ..Default::default()
     };
     progress.phase("registering");

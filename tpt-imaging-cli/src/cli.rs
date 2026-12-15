@@ -6,6 +6,9 @@ use clap::{ArgAction, Args, Parser, Subcommand, ValueEnum};
 use clap_complete::Shell;
 
 use tpt_imaging_core::Interpolator;
+use tpt_imaging_process as process;
+
+use crate::commands::parse_sampling;
 use tpt_imaging_io::DataType;
 
 /// Exit-code table shown after `--help`. Kept in step with `error::code`.
@@ -146,6 +149,10 @@ pub enum Command {
         /// Similarity metric.
         #[arg(long, value_enum, default_value_t = MetricArg::Mse)]
         metric: MetricArg,
+        /// Voxels the metric uses: `dense` (default), `regular:STEP` (every STEP-th
+        /// voxel along each axis) or `random:FRACTION[:SEED]` (about FRACTION of the voxels).
+        #[arg(long, default_value = "dense", value_parser = parse_sampling)]
+        sampling: process::Sampling,
     },
     /// Surface meshes.
     Mesh {

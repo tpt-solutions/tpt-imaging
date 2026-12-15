@@ -793,3 +793,39 @@ fn recon_rejects_a_2d_input() {
     assert_eq!(out.status.code(), Some(2));
     cleanup(&dir);
 }
+
+#[test]
+fn register_accepts_sampling_and_rejects_bad_values() {
+    let dir = temp_dir("register-sampling");
+    let fixed = dir.join("fixed.nii");
+    let moving = dir.join("moving.nii");
+    let img = phantom::sphere::<f32>(&[24, 24, 24], &[12.0, 12.0, 12.0], 5.0, 100.0).unwrap();
+    write_image(&fixed, &img, DataType::F32).unwrap();
+    write_image(&moving, &img, DataType::F32).unwrap();
+    let out = dir.join("out.nii");
+    let ok = tptimg(&[
+        "register",
+        "--transform",
+        "translation",
+        "--sampling",
+        "random:0.25:7",
+        fixed.to_str().unwrap(),
+        moving.to_str().unwrap(),
+        out.to_str().unwrap(),
+    ]);
+    assert!(
+        ok.status.success(),
+        "{}",
+        String::from_utf8_lossy(&ok.stderr)
+    );
+    let bad = tptimg(&[
+        "register",
+        "--sampling",
+        "regular:0",
+        fixed.to_str().unwrap(),
+        moving.to_str().unwrap(),
+        out.to_str().unwrap(),
+    ]);
+    assert_eq!(bad.status.code(), Some(2));
+    cleanup(&dir);
+}
