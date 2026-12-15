@@ -460,7 +460,9 @@ mod tests {
 
     #[test]
     fn composition_is_associative_on_small_random_fields() {
-        for seed in 1..=4 {
+        // One seed under Miri: interpreting `libm` trig per voxel is slow.
+        let seeds = if cfg!(miri) { 1..=1 } else { 1..=4 };
+        for seed in seeds {
             let a = smooth_field(&[14, 12, 10], seed, 0.4);
             let b = smooth_field(&[14, 12, 10], seed + 100, 0.4);
             let c = smooth_field(&[14, 12, 10], seed + 200, 0.4);

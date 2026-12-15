@@ -121,9 +121,15 @@ jobs:
   miri:
     name: Miri (core)
     runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      # Miri runs ~100x slower than native code; proptest's default of 256
+      # cases per property dominates the run time. Keep the cases small here.
+      PROPTEST_CASES: "8"
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@nightly
         with:
           components: miri
+      - uses: Swatinem/rust-cache@v2
       - run: cargo +nightly miri test -p tpt-imaging-core
