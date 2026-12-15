@@ -1,7 +1,8 @@
 //! Tests for the JPEG decoders.
 //!
 //! Baseline fixtures in `tests/data` were written by Pillow 12.0.0 with
-//! libjpeg-turbo 3.1.2 (see `tests/data/README.md`). Lossless streams come from
+//! libjpeg-turbo 3.1.2 (see `tests/data/README.md`). Each progressive fixture
+//! has a baseline twin of the same image, so the two decodes must agree exactly. Lossless streams come from
 //! the test-only encoder below, because no lossless encoder is available here.
 
 use super::{decode, Decoded, Process};
@@ -21,6 +22,11 @@ const GRAY13X11: &[u8] = include_bytes!("../../tests/data/gray13x11.jpg");
 const GRAY16_RESTART: &[u8] = include_bytes!("../../tests/data/gray16_restart.jpg");
 const RGB16_444: &[u8] = include_bytes!("../../tests/data/rgb16_444.jpg");
 const RGB19X13_420: &[u8] = include_bytes!("../../tests/data/rgb19x13_420.jpg");
+const GRAY37_BASELINE: &[u8] = include_bytes!("../../tests/data/gray37x29_baseline.jpg");
+const GRAY37_PROGRESSIVE: &[u8] = include_bytes!("../../tests/data/gray37x29_progressive.jpg");
+const RGB45_420_BASELINE: &[u8] = include_bytes!("../../tests/data/rgb45x31_420_baseline.jpg");
+const RGB45_420_PROGRESSIVE: &[u8] =
+    include_bytes!("../../tests/data/rgb45x31_420_progressive.jpg");
 
 /// Gray source used for the fixtures: `((x + y) * 255 + 15) / (w + h - 2)`.
 fn gray_ref(w: usize, h: usize) -> Vec<u8> {
@@ -402,6 +408,8 @@ fn corpus() -> Vec<(Vec<u8>, Process)> {
         (RGB16_444.to_vec(), Process::Baseline),
         (RGB19X13_420.to_vec(), Process::Baseline),
         (lossless_stream, Process::Lossless),
+        (GRAY37_PROGRESSIVE.to_vec(), Process::Progressive),
+        (RGB45_420_PROGRESSIVE.to_vec(), Process::Progressive),
     ]
 }
 
@@ -577,4 +585,43 @@ fn extended_process_decodes_eight_and_twelve_bit_streams() {
     // The baseline syntax is 8-bit only.
     let err = decode(&stream, Process::Baseline).unwrap_err();
     assert!(matches!(err, crate::error::Error::Unsupported(_)), "{err}");
+}
+
+// ---------------------------------------------------------------------------
+// Progressive (SOF2)
+// ---------------------------------------------------------------------------
+
+#[test]
+fn progressive_grayscale_matches_baseline_exactly() {
+    let progressive = decode(GRAY37_PROGRESSIVE, Process::Progressive).unwrap();
+    let baseline = decode(GRAY37_BASELINE, Process::Baseline).unwrap();
+    assert_eq!((progressive.width, progressive.height), (37, 29));
+    assert_eq!(progressive.components, 1);
+    assert_eq!(progressive, baseline);
+}
+
+#[test]
+fn progressive_rgb_420_matches_baseline_exactly() {
+    let progressive = decode(RGB45_420_PROGRESSIVE, Process::Progressive).unwrap();
+    let baseline = decode(RGB45_420_BASELINE, Process::Baseline).unwrap();
+    assert_eq!((progressive.width, progressive.height), (45, 31));
+    assert_eq!(progressive.components, 3);
+    assert_eq!(progressive, baseline);
+}
+
+#[test]
+fn progressive_fixtures_use_several_scans() {
+    // Pillow's default script has DC and AC bands, a DC refinement and AC
+    // refinements. A single-scan fixture would not exercise those paths.
+    for data in [GRAY37_PROGRESSIVE, RGB45_420_PROGRESSIVE] {
+        let scans = data.windows(2).filter(|w| *w == [0xFF, 0xDA]).count();
+        assert!(scans >= 6, "only {scans} scans");
+        assert!(data.windows(2).any(|w| w == [0xFF, 0xC2]), "no SOF2 marker");
+    }
+}
+
+#[test]
+fn baseline_stream_is_rejected_when_progressive_is_expected() {
+    let err = decode(GRAY37_BASELINE, Process::Progressive).unwrap_err();
+    assert!(matches!(err, crate::error::Error::Invalid(_)), "{err}");
 }

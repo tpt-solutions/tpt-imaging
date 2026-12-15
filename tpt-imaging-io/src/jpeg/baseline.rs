@@ -172,7 +172,7 @@ fn basis() -> &'static [[f32; 8]; 8] {
 
 /// Two-dimensional inverse DCT of one block, level shifted by `2^(P-1)` and
 /// clamped to `0..2^P - 1`, where `P` is `precision`.
-fn idct(coef: &[f32; 64], precision: u32) -> [u16; 64] {
+pub(super) fn idct(coef: &[f32; 64], precision: u32) -> [u16; 64] {
     let shift = (1u32 << (precision - 1)) as f32;
     let max = ((1u32 << precision) - 1) as f32;
     let t = basis();

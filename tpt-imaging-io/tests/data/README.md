@@ -46,3 +46,17 @@ rgb(19, 13).save("rgb19x13_420.jpg", quality=95, subsampling=2)
 
 Lossless (SOF3) streams are not stored here. Pillow cannot write them, so the
 tests build them with the test-only encoder in `src/jpeg/tests.rs`.
+
+## Progressive pairs
+
+`gray37x29_progressive.jpg` and `rgb45x31_420_progressive.jpg` are the same
+images as the baseline files of the same name, written with `progressive=True`.
+Both encoders quantise identically, so the decoded samples must match the
+baseline decode exactly. The tests in `src/jpeg/tests.rs` check that.
+
+```python
+gray(37, 29).save("gray37x29_baseline.jpg", quality=80, progressive=False)
+gray(37, 29).save("gray37x29_progressive.jpg", quality=80, progressive=True)
+rgb(45, 31).save("rgb45x31_420_baseline.jpg", quality=80, subsampling=2, progressive=False)
+rgb(45, 31).save("rgb45x31_420_progressive.jpg", quality=80, subsampling=2, progressive=True)
+```

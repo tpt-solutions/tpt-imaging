@@ -11,13 +11,17 @@
 //!   baseline one, with the precision taken from the frame header.
 //! - Lossless, non-hierarchical Huffman (T.81 process 14): SOF3, one component,
 //!   2 to 16 bits, predictors 1 to 7 and the point transform.
+//! - Progressive, non-hierarchical Huffman (T.81 processes 10 and 12): SOF2 with
+//!   8 or 12-bit precision, with spectral selection and successive approximation.
+//!   The coefficients of all scans are kept until the last one has been read.
 //!
-//! Progressive, hierarchical, arithmetic-coded and DNL-based streams return
+//! Hierarchical, arithmetic-coded and DNL-based streams return
 //! [`Error::Unsupported`]. A stream that ends early is an error, and no partial
 //! image is returned.
 
 mod baseline;
 mod lossless;
+mod progressive;
 #[cfg(test)]
 pub(crate) mod tests;
 
@@ -42,6 +46,10 @@ pub(crate) enum Process {
     Extended,
     /// Lossless non-hierarchical Huffman (SOF3).
     Lossless,
+    /// Progressive non-hierarchical Huffman, 8 or 12 bit (SOF2).
+    // Not yet selected by a DICOM transfer syntax; the decoder tests use it directly.
+    #[allow(dead_code)]
+    Progressive,
 }
 
 /// A decoded image. Samples are interleaved and row-major, with `precision`
@@ -95,10 +103,14 @@ pub(crate) fn decode(data: &[u8], expect: Process) -> Result<Decoded> {
                 next
             }
             0xE0..=0xEF | 0xFE => segment(data, after)?.1,
-            0xC0 | 0xC1 | 0xC3 => {
+            0xC0..=0xC3 => {
                 let process = match (marker, expect) {
                     (0xC3, Process::Lossless) => Process::Lossless,
+                    (0xC2, Process::Progressive) => Process::Progressive,
                     (0xC0 | 0xC1, Process::Baseline | Process::Extended) => expect,
+                    (0xC2, _) => {
+                        return unsupported("progressive JPEG (SOF2) for this transfer syntax")
+                    }
                     _ => return invalid("JPEG process does not match the DICOM transfer syntax"),
                 };
                 if st.frame.is_some() {
@@ -108,48 +120,62 @@ pub(crate) fn decode(data: &[u8], expect: Process) -> Result<Decoded> {
                 start_frame(&mut st, parse_frame(p, process)?, data.len())?;
                 next
             }
-            0xC2 => return unsupported("progressive JPEG (SOF2)"),
             0xC5..=0xC7 | 0xC9..=0xCB | 0xCD..=0xCF => {
                 return unsupported("hierarchical or arithmetic-coded JPEG");
             }
             0xDC => return unsupported("JPEG DNL marker (image height in a later marker)"),
             0xDA => {
                 let (p, next) = segment(data, after)?;
-                let frame = st
-                    .frame
-                    .as_ref()
-                    .ok_or_else(|| Error::Invalid("JPEG scan appears before the frame".into()))?;
-                let scan = parse_scan(p, frame)?;
-                st.scans += 1;
-                for sc in &scan.comps {
-                    st.covered[sc.index] = true;
-                }
-                match frame.process {
-                    Process::Baseline | Process::Extended => baseline::decode_scan(
-                        frame,
-                        &scan,
-                        &st.tables,
-                        st.restart,
-                        &mut st.planes,
-                        data,
-                        next,
-                    )?,
-                    Process::Lossless => lossless::decode_scan(
-                        frame,
-                        &scan,
-                        &st.tables,
-                        st.restart,
-                        &mut st.lossless,
-                        data,
-                        next,
-                    )?,
-                }
+                scan_segment(&mut st, p, data, next)?
             }
             0xD0..=0xD7 | 0x01 => after,
             _ => return invalid("unknown JPEG marker"),
         };
     }
     finish(st)
+}
+
+/// Parses one SOS segment and decodes its entropy-coded data. Returns the
+/// position after the data.
+fn scan_segment(st: &mut State, p: &[u8], data: &[u8], next: usize) -> Result<usize> {
+    let frame = st
+        .frame
+        .as_ref()
+        .ok_or_else(|| Error::Invalid("JPEG scan appears before the frame".into()))?;
+    let scan = parse_scan(p, frame)?;
+    st.scans += 1;
+    for sc in &scan.comps {
+        st.covered[sc.index] = true;
+    }
+    Ok(match frame.process {
+        Process::Baseline | Process::Extended => baseline::decode_scan(
+            frame,
+            &scan,
+            &st.tables,
+            st.restart,
+            &mut st.planes,
+            data,
+            next,
+        )?,
+        Process::Lossless => lossless::decode_scan(
+            frame,
+            &scan,
+            &st.tables,
+            st.restart,
+            &mut st.lossless,
+            data,
+            next,
+        )?,
+        Process::Progressive => progressive::decode_scan(
+            frame,
+            &scan,
+            &st.tables,
+            st.restart,
+            &mut st.coefs,
+            data,
+            next,
+        )?,
+    })
 }
 
 /// Decoder state accumulated while walking the marker segments.
@@ -160,6 +186,7 @@ struct State {
     adobe: Option<u8>,
     frame: Option<Frame>,
     planes: Vec<Plane>,
+    coefs: Vec<progressive::Coefs>,
     lossless: Vec<u16>,
     covered: Vec<bool>,
     scans: usize,
@@ -243,7 +270,11 @@ struct Scan {
     comps: Vec<ScanComp>,
     /// Start of spectral selection, which is the predictor for lossless scans.
     ss: u8,
-    /// Point transform (Al) for lossless scans.
+    /// End of spectral selection (progressive scans only).
+    se: u8,
+    /// Previous bit position (Ah) for progressive refinement scans.
+    ah: u8,
+    /// Point transform (Al) for lossless scans, bit position for progressive ones.
     al: u8,
 }
 
@@ -494,7 +525,7 @@ fn parse_frame(p: &[u8], process: Process) -> Result<Frame> {
         Process::Baseline if precision != 8 => {
             return unsupported(format!("JPEG precision {precision} (only 8-bit baseline)"));
         }
-        Process::Extended if precision != 8 && precision != 12 => {
+        Process::Extended | Process::Progressive if precision != 8 && precision != 12 => {
             return unsupported(format!("JPEG precision {precision} (only 8 and 12 bit)"));
         }
         Process::Lossless if !(2..=16).contains(&precision) => {
@@ -545,6 +576,8 @@ fn start_frame(st: &mut State, frame: Frame, stream_len: usize) -> Result<()> {
         Process::Baseline | Process::Extended => {
             2 * frame.comps.iter().map(|c| c.h * c.v).sum::<usize>() * mx * my
         }
+        // Every block takes at least one bit, the EOB or DC symbol of its first scan.
+        Process::Progressive => frame.comps.iter().map(|c| c.h * c.v).sum::<usize>() * mx * my,
         Process::Lossless => frame.width * frame.height,
     };
     if min_bits > 8 * stream_len {
@@ -560,6 +593,13 @@ fn start_frame(st: &mut State, frame: Frame, stream_len: usize) -> Result<()> {
                     let (stride, rows) = frame.plane_dims(c);
                     Plane::new(stride, rows)
                 })
+                .collect();
+        }
+        Process::Progressive => {
+            st.coefs = frame
+                .comps
+                .iter()
+                .map(|c| progressive::Coefs::new(&frame, c))
                 .collect();
         }
         Process::Lossless => st.lossless = vec![0; frame.width * frame.height],
@@ -587,11 +627,26 @@ fn parse_scan(p: &[u8], frame: &Frame) -> Result<Scan> {
         comps.push(ScanComp { index, dc, ac });
     }
     let ss = p[1 + 2 * ns];
-    let al = p[3 + 2 * ns] & 15;
+    let se = p[2 + 2 * ns];
+    let (ah, al) = (p[3 + 2 * ns] >> 4, p[3 + 2 * ns] & 15);
     match frame.process {
         Process::Baseline | Process::Extended => {
             if ss != 0 {
                 return invalid("baseline JPEG scan has a spectral selection");
+            }
+        }
+        Process::Progressive => {
+            if se > 63 || ss > se {
+                return invalid("progressive JPEG spectral selection is out of range");
+            }
+            if ss == 0 && se != 0 {
+                return invalid("progressive JPEG DC scan must have Se = 0");
+            }
+            if ss > 0 && ns != 1 {
+                return invalid("progressive JPEG AC scan has several components");
+            }
+            if ah > 13 || al > 13 {
+                return invalid("progressive JPEG bit position is above 13");
             }
         }
         Process::Lossless => {
@@ -606,7 +661,13 @@ fn parse_scan(p: &[u8], frame: &Frame) -> Result<Scan> {
             }
         }
     }
-    Ok(Scan { comps, ss, al })
+    Ok(Scan {
+        comps,
+        ss,
+        se,
+        ah,
+        al,
+    })
 }
 
 fn finish(st: State) -> Result<Decoded> {
@@ -631,6 +692,18 @@ fn finish(st: State) -> Result<Decoded> {
             }
             let ycc = is_ycc(frame, st.adobe);
             Ok(baseline::assemble(frame, &st.planes, ycc))
+        }
+        Process::Progressive => {
+            let nc = frame.comps.len();
+            if nc != 1 && nc != 3 {
+                return unsupported(format!("JPEG with {nc} components"));
+            }
+            if nc == 3 && frame.precision != 8 {
+                return unsupported(format!("{}-bit JPEG with colour", frame.precision));
+            }
+            let planes = progressive::planes(frame, &st.coefs, &st.tables)?;
+            let ycc = is_ycc(frame, st.adobe);
+            Ok(baseline::assemble(frame, &planes, ycc))
         }
         Process::Lossless => Ok(Decoded {
             width: frame.width,
