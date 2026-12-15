@@ -97,7 +97,7 @@ Rules for every task: no FFI, no Apache-only / copyleft dependencies, `cargo den
 - [x] NIfTI-1 reader (`.nii`, `.nii.gz`) mapped into core types
 - [x] NIfTI-2 reader
 - [x] NIfTI-1/2 writer
-- [~] Header fields: sform/qform/pixdim, scaling slope/intercept on read and write (`write_image_scaled` and `NiftiScale::fit`, NIfTI-1 and NIfTI-2 header tests), datatype, units, extensions on read. Writing header extensions is not done.
+- [~] Header fields: sform/qform/pixdim, scaling slope/intercept on read and write (`write_image_scaled` and `NiftiScale::fit`, NIfTI-1 and NIfTI-2 header tests), datatype, units, extensions on read and write: `write_nifti_with_extensions` / `write_nifti2_with_extensions` write blocks after the header (16-byte padded, `vox_offset` moved), and `read_nifti_extensions` returns them. Not yet checked against nibabel or another reader.
 - [x] Gzip support via a pure-Rust, permissively licensed backend (verify `flate2` backend choice, e.g. `miniz_oxide`)
 - [x] Endianness handling (`byteorder`)
 - [x] Round-trip tests against synthetic data
