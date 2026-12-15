@@ -1456,4 +1456,29 @@ mod tests {
         let err = max_transform_error_3d(&reg.transform, &truth, &shape);
         assert!(err < 0.5, "max displacement error {err} {:?}", reg.params);
     }
+    /// The same 3-D affine recovery at 64 cubed, a size closer to brain-scan grids.
+    /// Ignored by default because it is slow in debug builds. Run with
+    /// `cargo test --release -p tpt-imaging-process -- --ignored affine_is_recovered_on_64_cubed`.
+    #[test]
+    #[ignore = "64-cubed registration; run in release mode with --ignored"]
+    fn affine_is_recovered_on_64_cubed_blobs_3d() {
+        let shape = [64, 64, 64];
+        let fixed = synth_3d(&shape, &Affine::identity(3).unwrap());
+        let centre = [31.5; 3];
+        let params = [
+            1.5, -1.0, 0.5, //
+            1.05, 0.06, -0.03, //
+            -0.04, 0.95, 0.05, //
+            0.02, -0.06, 1.1,
+        ];
+        let truth = build_transform(TransformKind::Affine, 3, &params, &centre);
+        let moving = synth_3d(&shape, &truth);
+        let opts = RegistrationOptions {
+            transform: TransformKind::Affine,
+            ..Default::default()
+        };
+        let reg = register(&fixed, &moving, &opts).unwrap();
+        let err = max_transform_error_3d(&reg.transform, &truth, &shape);
+        assert!(err < 0.5, "max displacement error {err} {:?}", reg.params);
+    }
 }
