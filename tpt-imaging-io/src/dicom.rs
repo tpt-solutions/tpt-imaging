@@ -127,6 +127,10 @@ pub enum TransferSyntax {
     JpegLossless,
     /// JPEG Extended, sequential Huffman, 8 or 12 bit (`1.2.840.10008.1.2.4.51`).
     JpegExtended,
+    /// JPEG Full Progression, non-hierarchical, Huffman, Processes 10 and 12
+    /// (`1.2.840.10008.1.2.4.55`). Retired. The UID comes from secondary sources
+    /// that agree with each other, not from the current standard text.
+    JpegProgressive,
 }
 
 impl TransferSyntax {
@@ -142,6 +146,7 @@ impl TransferSyntax {
             "1.2.840.10008.1.2.4.50" => Self::JpegBaseline,
             "1.2.840.10008.1.2.4.70" => Self::JpegLossless,
             "1.2.840.10008.1.2.4.51" => Self::JpegExtended,
+            "1.2.840.10008.1.2.4.55" => Self::JpegProgressive,
             _ => return None,
         })
     }
@@ -157,6 +162,7 @@ impl TransferSyntax {
             Self::JpegBaseline => "1.2.840.10008.1.2.4.50",
             Self::JpegLossless => "1.2.840.10008.1.2.4.70",
             Self::JpegExtended => "1.2.840.10008.1.2.4.51",
+            Self::JpegProgressive => "1.2.840.10008.1.2.4.55",
         }
     }
 
@@ -969,6 +975,9 @@ fn read_frame(f: &DicomFile, index: usize) -> Result<Frame> {
         TransferSyntax::JpegLossless => {
             jpeg_samples(f, rows, cols, bits_alloc, Process::Lossless, frames)?
         }
+        TransferSyntax::JpegProgressive => {
+            jpeg_samples(f, rows, cols, bits_alloc, Process::Progressive, frames)?
+        }
         _ => raw_samples(f, n, bits_alloc, index)?,
     };
 
@@ -1554,6 +1563,44 @@ fn build_series<T: Pixel>(files: &[DicomFile], opts: DicomOptions) -> Result<Dic
 
 #[cfg(test)]
 mod tests {
+    mod progressive {
+        use super::*;
+
+        const GRAY_PROGRESSIVE: &[u8] = include_bytes!("../tests/data/gray37x29_progressive.jpg");
+        const GRAY_BASELINE: &[u8] = include_bytes!("../tests/data/gray37x29_baseline.jpg");
+
+        #[test]
+        fn progressive_jpeg_decodes_through_dicom_and_matches_baseline() {
+            let spec = |stream: &[u8]| {
+                let mut s = Spec::new(29, 37, 0.0, vec![0; 37 * 29]);
+                s.jpeg = Some(vec![stream.to_vec()]);
+                s
+            };
+            let prog = object(
+                TransferSyntax::JpegProgressive,
+                &spec(GRAY_PROGRESSIVE),
+                true,
+            );
+            let base = object(TransferSyntax::JpegBaseline, &spec(GRAY_BASELINE), true);
+            let p: DicomSeries<u8> = read_dicom_bytes(&prog, &DicomOptions::default()).unwrap();
+            let b: DicomSeries<u8> = read_dicom_bytes(&base, &DicomOptions::default()).unwrap();
+            assert_eq!(p.metadata.transfer_syntax, "1.2.840.10008.1.2.4.55");
+            assert_eq!(p.image.data(), b.image.data());
+        }
+
+        #[test]
+        fn progressive_uid_round_trips() {
+            assert_eq!(
+                TransferSyntax::from_uid("1.2.840.10008.1.2.4.55"),
+                Some(TransferSyntax::JpegProgressive)
+            );
+            assert_eq!(
+                TransferSyntax::JpegProgressive.uid(),
+                "1.2.840.10008.1.2.4.55"
+            );
+        }
+    }
+
     use super::*;
 
     const CT_UID: &str = "1.2.3.4.5";

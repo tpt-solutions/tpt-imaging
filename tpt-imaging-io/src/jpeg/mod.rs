@@ -47,8 +47,6 @@ pub(crate) enum Process {
     /// Lossless non-hierarchical Huffman (SOF3).
     Lossless,
     /// Progressive non-hierarchical Huffman, 8 or 12 bit (SOF2).
-    // Not yet selected by a DICOM transfer syntax; the decoder tests use it directly.
-    #[allow(dead_code)]
     Progressive,
 }
 
