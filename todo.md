@@ -91,7 +91,7 @@ Rules for every task: no FFI, no Apache-only / copyleft dependencies, `cargo den
 - [x] Error types for `no_std`
 - [x] Unit tests and property tests (proptest license check) for transforms and indexing
 - [x] Confirm `cargo build --no-default-features --features alloc` works
-- [~] Rustdoc examples for every public type: 10 of 43 undocumented types now have examples (`TriMesh`, `ThicknessMode`, `Bvh`, `HalfEdgeMesh`, `ClosedMesh`, `DataType`, `DicomOptions`, `MaskThreshold`, `NiftiScale`, `Sampling`). 33 public types still have none; the audit script is the check.
+- [x] Rustdoc examples for every public type: every public type in core, io, process and mesh now has a doctest (33 added in this pass; `cargo test --doc` passes for those four crates). `Csr` and `CgReport` have none, but they live in the private `sparse` module, so they are not public API.
 
 ### tpt-imaging-io: NIfTI
 - [x] NIfTI-1 reader (`.nii`, `.nii.gz`) mapped into core types
@@ -115,7 +115,7 @@ Rules for every task: no FFI, no Apache-only / copyleft dependencies, `cargo den
 - [ ] Multi-frame and enhanced MR/CT objects (multi-frame uncompressed and RLE done, with frames as slices; enhanced MR/CT objects not started)
 - [ ] DICOM-to-NIfTI geometry conversion (orientation, affine) verified (implemented and tested for the LPS to RAS sign flip; not validated against reference tools)
 - [x] PHI handling: option to strip/anonymize tags; never log patient data (`skip_phi`; patient tags redacted in `Debug`; errors carry no tag values)
-- [~] Malformed-file robustness tests and fuzz targets (`cargo-fuzz`) (truncation and random-input tests with no panics done. The six targets (NIfTI, NRRD, DICOM, OBJ, PLY, STL) were each run for 150 s with AddressSanitizer on Windows nightly: about 5.7 million runs, no crashes. Needs the MSVC ASan DLL on PATH. The NIfTI target still needs a seeded header to reach deep code. Longer campaigns and Linux runs are not done.)
+- [~] Malformed-file robustness tests and fuzz targets (`cargo-fuzz`) (truncation and random-input tests with no panics done. The six targets (NIfTI, NRRD, DICOM, OBJ, PLY, STL) were each run for 150 s with AddressSanitizer on Windows nightly: about 5.7 million runs, no crashes. Needs the MSVC ASan DLL on PATH. The NIfTI target now has committed seeds (`fuzz/seeds/nifti_read`, plain, gzipped and scaled files), and a 120 s run on them had no crashes. NIfTI-2 seeds are not generated yet. Longer campaigns and Linux runs are not done.)
 
 ### tpt-imaging-io: other formats
 - [x] NRRD reader/writer (raw, gzip; detached headers)
@@ -154,18 +154,18 @@ Rules for every task: no FFI, no Apache-only / copyleft dependencies, `cargo den
 - [ ] Benchmarks (criterion) and correctness tests vs reference outputs (criterion benches added; reference-output comparisons not done)
 
 ### Registration: rigid and affine
-- [x] Transform types: translation, rigid (6 DOF), similarity, affine (12 DOF) (similarity and affine tested in 2-D and 3-D recovery; 3-D affine tests not yet run at full size)
+- [x] Transform types: translation, rigid (6 DOF), similarity, affine (12 DOF) (similarity and affine tested in 2-D and 3-D recovery; 3-D affine test at 64 cubed (`affine_is_recovered_on_64_cubed_blobs_3d`, ignored by default) passes in release in about 76 s; 3-D affine at 96 cubed not run)
 - [x] Interpolators for resampling during optimization (linear)
 - [x] Metrics: mean squared error, normalized cross-correlation
 - [x] Metrics: mutual information (Mattes) and normalized mutual information (32-bin MI, Mattes and NMI all done)
 - [ ] Optimizers via `tpt-math` (gradient descent, L-BFGS, Powell or similar) (in-house Nelder-Mead done; `tpt-math` not used yet)
 - [x] Multi-resolution pyramid with smoothing
 - [x] Center-of-mass / moments initialization (intensity-weighted centroid)
-- [~] Sampling strategies (random/regular subsample) for speed: `RegistrationOptions::sampling` with `Sampling::Regular` and `Sampling::Random` (library only; not in the CLI or Python yet).
+- [x] Sampling strategies (random/regular subsample) for speed: `RegistrationOptions::sampling` (`Sampling::Regular`, `Sampling::Random`), exposed as `tptimg register --sampling dense|regular:STEP|random:FRACTION[:SEED]` and as `sampling=` in Python `register`. Default stays dense.
 - [x] Parallel metric evaluation (registration cost sum, behind feature `rayon`)
 - [x] Save/load transforms (own text format `tpt-transform 1`; ITK `.tfm` / `.mat` interop not done)
 - [x] Accuracy tests with synthetic known transforms
-- [ ] Performance target: align two brain scans with mutual information in seconds
+- [~] Performance target: align two brain scans with mutual information in seconds. Measured on 96-cubed synthetic heads, rigid, release build on Windows: dense MI 4 min 07 s, dense NMI 5 min 20 s, dense mean squares 3 min 09 s. With `--sampling random:0.05:1` MI takes 4.4 s and with `regular:3` 3.3 s, and the recovered translation stays within about 0.1 voxel of the dense result. The default is still dense, so the default run is not yet in seconds.
 
 ### Segmentation (basic)
 - [x] Thresholding segmentation
@@ -261,7 +261,7 @@ Rules for every task: no FFI, no Apache-only / copyleft dependencies, `cargo den
 - [x] `unsafe` audit for the binding crate
 
 ### Documentation and examples
-- [~] mdBook or rustdoc site (user guide, architecture, ADRs): `docs/book` builds with `mdbook build` and has install, tutorial, migration and limits chapters. The architecture and ADR chapters are not added yet.
+- [x] mdBook or rustdoc site (user guide, architecture, ADRs): `docs/book` builds with `mdbook build` and has install, tutorial, migration, limits and architecture chapters. The architecture chapter covers the crate map, the data flow, cross-crate conventions and a summary table of ADRs 001-007. The ADR texts are not copied into the book; they stay in `docs/adr/`.
 - [~] Examples for each crate: cross-crate quick starts added in `examples/` (Python quick start and CLI pipeline, both on synthetic data). Per-crate examples still to do.
 - [x] Tutorial: DICOM -> NIfTI -> register -> mesh (`docs/book/src/tutorial.md`). Run end to end on synthetic data; the DICOM step is shown but not run on DICOM data.
 - [x] Migration guide from ITK/SimpleITK (`docs/book/src/migration.md`): array order, LPS vs RAS+, sigma units, operation map, and what is missing.
