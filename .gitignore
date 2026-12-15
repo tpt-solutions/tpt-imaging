@@ -19,3 +19,6 @@ lcov.info
 *.nrrd
 *.nhdr
 /docs/book/book/
+
+# Fuzz seed inputs are small, committed fixtures.
+!fuzz/seeds/**
