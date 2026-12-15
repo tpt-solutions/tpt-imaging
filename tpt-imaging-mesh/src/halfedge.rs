@@ -12,6 +12,20 @@ use std::collections::{HashMap, HashSet};
 use crate::{ManifoldMesh, Point, Result, TriMesh};
 
 /// One directed edge of a triangle.
+///
+/// ```
+/// use tpt_imaging_mesh::{HalfEdgeMesh, TriMesh};
+/// let tetra = TriMesh::new(
+///     vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+///     vec![[0, 2, 1], [0, 1, 3], [0, 3, 2], [1, 2, 3]],
+/// )
+/// .unwrap();
+/// let he_mesh = HalfEdgeMesh::new(tetra).unwrap();
+/// let h = he_mesh.halfedge(0);
+/// // The next half-edge starts where this one ends, and points back to it.
+/// assert_eq!(he_mesh.halfedge(h.next).from, h.to);
+/// assert_eq!(he_mesh.halfedge(h.next).prev, 0);
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HalfEdge {
     /// Vertex the half-edge leaves.

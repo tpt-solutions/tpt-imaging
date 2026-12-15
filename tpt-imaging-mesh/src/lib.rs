@@ -77,9 +77,23 @@ pub use thickness::{cortical_thickness, Thickness, ThicknessMode};
 pub use topology::{genus, self_intersections};
 
 /// A point in 3-D physical space.
+///
+/// ```
+/// use tpt_imaging_mesh::{Point, TriMesh};
+/// let p: Point = [0.0, 0.0, 0.0];
+/// let mesh = TriMesh::new(vec![p, [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]], vec![[0, 1, 2]]).unwrap();
+/// assert_eq!(mesh.vertices[0], p);
+/// assert!((mesh.area() - 0.5).abs() < 1e-12);
+/// ```
 pub type Point = [f64; 3];
 
 /// Errors from mesh construction, validation, and I/O.
+///
+/// ```
+/// use tpt_imaging_mesh::{Error, TriMesh};
+/// let err = TriMesh::new(vec![[0.0; 3]; 3], vec![[0, 1, 5]]).unwrap_err();
+/// assert!(matches!(err, Error::IndexOutOfRange { face: 0, vertex: 5 }));
+/// ```
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum Error {
@@ -166,6 +180,15 @@ impl From<std::io::Error> for Error {
 }
 
 /// Result alias for mesh operations.
+///
+/// ```
+/// use tpt_imaging_mesh::{Error, Result, TriMesh};
+/// fn build(vertices: Vec<[f64; 3]>) -> Result<TriMesh> {
+///     TriMesh::new(vertices, vec![[0, 1, 2]])
+/// }
+/// assert!(build(vec![[0.0; 3]; 3]).is_ok());
+/// assert!(matches!(build(vec![[0.0; 3]; 2]), Err(Error::IndexOutOfRange { .. })));
+/// ```
 pub type Result<T> = std::result::Result<T, Error>;
 
 /// An indexed triangle mesh.

@@ -15,6 +15,19 @@ use crate::{add, cross, dot, scale, sub, Error, Point, Result, TriMesh};
 const LEAF_SIZE: usize = 4;
 
 /// A ray hit on the surface.
+///
+/// ```
+/// use tpt_imaging_mesh::{Bvh, TriMesh};
+/// let tri = TriMesh::new(
+///     vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+///     vec![[0, 1, 2]],
+/// )
+/// .unwrap();
+/// let bvh = Bvh::new(&tri).unwrap();
+/// let hit = bvh.ray_closest([0.25, 0.25, 1.0], [0.0, 0.0, -1.0]).unwrap();
+/// assert!((hit.t - 1.0).abs() < 1e-12);
+/// assert_eq!(hit.face, 0);
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RayHit {
     /// Parameter along the ray: the hit is at `origin + t * direction`, with `t >= 0`.
@@ -26,6 +39,19 @@ pub struct RayHit {
 }
 
 /// The closest point on the surface to a query point.
+///
+/// ```
+/// use tpt_imaging_mesh::{Bvh, TriMesh};
+/// let tri = TriMesh::new(
+///     vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+///     vec![[0, 1, 2]],
+/// )
+/// .unwrap();
+/// let bvh = Bvh::new(&tri).unwrap();
+/// let near = bvh.nearest_point([0.25, 0.25, 0.5]);
+/// assert!((near.distance - 0.5).abs() < 1e-12);
+/// assert_eq!(near.point, [0.25, 0.25, 0.0]);
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct NearestHit {
     /// Euclidean distance from the query point to the surface.

@@ -19,6 +19,17 @@ use std::collections::{HashMap, HashSet};
 use crate::{HalfEdgeMesh, ManifoldMesh, Point, Result, TriMesh};
 
 /// An edge used by more than two faces.
+///
+/// ```
+/// use tpt_imaging_mesh::{find_defects, EdgeDefect, TriMesh};
+/// let fan = TriMesh::new(
+///     vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, 1.0]],
+///     vec![[0, 1, 2], [0, 1, 3], [0, 1, 4]],
+/// )
+/// .unwrap();
+/// let report = find_defects(&fan);
+/// assert_eq!(report.non_manifold_edges, vec![EdgeDefect { edge: (0, 1), faces: 3 }]);
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EdgeDefect {
     /// Endpoints, with the smaller index first.
@@ -28,6 +39,22 @@ pub struct EdgeDefect {
 }
 
 /// Structured result of [`find_defects`].
+///
+/// ```
+/// use tpt_imaging_mesh::{find_defects, TriMesh};
+/// let tetra = TriMesh::new(
+///     vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+///     vec![[0, 2, 1], [0, 1, 3], [0, 3, 2], [1, 2, 3]],
+/// )
+/// .unwrap();
+/// assert!(find_defects(&tetra).is_manifold());
+/// let fan = TriMesh::new(
+///     vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, 1.0]],
+///     vec![[0, 1, 2], [0, 1, 3], [0, 1, 4]],
+/// )
+/// .unwrap();
+/// assert!(!find_defects(&fan).is_manifold());
+/// ```
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TopologyReport {
     /// Edges shared by more than two faces.

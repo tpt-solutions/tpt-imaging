@@ -6,6 +6,20 @@ use std::ops::Deref;
 use crate::{Error, Result, TriMesh};
 
 /// Topological summary of a mesh.
+///
+/// ```
+/// use tpt_imaging_mesh::{analyze, TriMesh};
+/// let tetra = TriMesh::new(
+///     vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+///     vec![[0, 2, 1], [0, 1, 3], [0, 3, 2], [1, 2, 3]],
+/// )
+/// .unwrap();
+/// let t = analyze(&tetra);
+/// assert_eq!((t.vertices, t.edges, t.faces), (4, 6, 4));
+/// assert_eq!(t.boundary_edges, 0);
+/// assert_eq!(t.components, 1);
+/// assert_eq!(t.euler, 2);
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Topology {
     /// Vertices referenced by at least one face.
@@ -130,6 +144,23 @@ fn check_vertex_fans(mesh: &TriMesh) -> Result<()> {
 
 /// A mesh where every edge has at most two faces, every vertex has one fan, and
 /// the winding is consistent. Boundary edges are allowed.
+///
+/// ```
+/// use tpt_imaging_mesh::{ManifoldMesh, TriMesh};
+/// let tetra = TriMesh::new(
+///     vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+///     vec![[0, 2, 1], [0, 1, 3], [0, 3, 2], [1, 2, 3]],
+/// )
+/// .unwrap();
+/// assert!(ManifoldMesh::new(tetra.clone()).is_ok());
+/// // Three faces sharing one edge make that edge non-manifold.
+/// let fan = TriMesh::new(
+///     vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, 1.0]],
+///     vec![[0, 1, 2], [0, 1, 3], [0, 1, 4]],
+/// )
+/// .unwrap();
+/// assert!(ManifoldMesh::new(fan).is_err());
+/// ```
 #[derive(Debug, Clone, PartialEq)]
 pub struct ManifoldMesh(TriMesh);
 
@@ -209,6 +240,18 @@ impl Deref for ClosedMesh {
 }
 
 /// A closed, connected, manifold mesh with Euler characteristic 2 (a sphere topology).
+///
+/// ```
+/// use tpt_imaging_mesh::{ClosedMesh, Genus0Mesh, ManifoldMesh, TriMesh};
+/// let tetra = TriMesh::new(
+///     vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+///     vec![[0, 2, 1], [0, 1, 3], [0, 3, 2], [1, 2, 3]],
+/// )
+/// .unwrap();
+/// let closed = ClosedMesh::new(ManifoldMesh::new(tetra).unwrap()).unwrap();
+/// let g = Genus0Mesh::new(closed).unwrap();
+/// assert_eq!(g.topology().euler, 2);
+/// ```
 #[derive(Debug, Clone, PartialEq)]
 pub struct Genus0Mesh {
     mesh: ClosedMesh,

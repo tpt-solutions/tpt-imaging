@@ -21,6 +21,19 @@ const POINTSET: &str = "NIFTI_INTENT_POINTSET";
 const TRIANGLE: &str = "NIFTI_INTENT_TRIANGLE";
 
 /// Data encoding used when writing a GIFTI file.
+///
+/// ```
+/// use tpt_imaging_mesh::{read_gifti, write_gifti, GiftiEncoding, TriMesh};
+/// let tetra = TriMesh::new(
+///     vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+///     vec![[0, 2, 1], [0, 1, 3], [0, 3, 2], [1, 2, 3]],
+/// )
+/// .unwrap();
+/// let mut buf = Vec::new();
+/// write_gifti(&tetra, GiftiEncoding::Ascii, &mut buf).unwrap();
+/// let back = read_gifti(&buf[..]).unwrap();
+/// assert_eq!(back.faces, tetra.faces);
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GiftiEncoding {
     /// Whitespace-separated decimal text. Coordinates are written as float64, so the round trip is exact.

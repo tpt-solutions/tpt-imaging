@@ -49,6 +49,16 @@ pub enum ThicknessMode {
 }
 
 /// Per-vertex cortical thickness on the white surface, with summary statistics.
+///
+/// ```
+/// use tpt_imaging_mesh::{cortical_thickness, ThicknessMode, TriMesh};
+/// let white = TriMesh::new(vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]], vec![[0, 1, 2]]).unwrap();
+/// // The pial surface is the same triangle lifted by 2 mm.
+/// let pial = TriMesh::new(vec![[0.0, 0.0, 2.0], [1.0, 0.0, 2.0], [0.0, 1.0, 2.0]], vec![[0, 1, 2]]).unwrap();
+/// let t = cortical_thickness(&white, &pial, ThicknessMode::WhiteToPial).unwrap();
+/// assert!((t.mean - 2.0).abs() < 1e-9);
+/// assert_eq!(t.invalid, 0);
+/// ```
 #[derive(Debug, Clone, PartialEq)]
 pub struct Thickness {
     /// Thickness at each white vertex, indexed like the white mesh's vertices.

@@ -97,6 +97,25 @@ fn cotangent_stiffness(mesh: &TriMesh) -> Result<Csr> {
 }
 
 /// Quality metrics comparing a mapped mesh with its original.
+///
+/// ```
+/// use tpt_imaging_mesh::{distortion, TriMesh};
+/// let tetra = TriMesh::new(
+///     vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+///     vec![[0, 2, 1], [0, 1, 3], [0, 3, 2], [1, 2, 3]],
+/// )
+/// .unwrap();
+/// // Scaling every vertex by 2 multiplies each face area by 4 and keeps angles.
+/// let mut doubled = tetra.clone();
+/// for v in &mut doubled.vertices {
+///     for c in v.iter_mut() {
+///         *c *= 2.0;
+///     }
+/// }
+/// let d = distortion(&tetra, &doubled).unwrap();
+/// assert!((d.area_ratio_mean - 4.0).abs() < 1e-12);
+/// assert!(d.max_angle_deviation < 1e-12);
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Distortion {
     /// Smallest ratio of mapped to original face area.
