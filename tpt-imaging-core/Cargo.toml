@@ -17,7 +17,9 @@ std = ["alloc"]
 alloc = []
 
 [dependencies]
-libm.workspace = true
+# Disable libm's default `arch` feature: its x86 `sqrt` is inline assembly,
+# which Miri cannot execute. The portable implementation is used instead.
+libm = { version = "0.2", default-features = false }
 
 [dev-dependencies]
 proptest.workspace = true
