@@ -96,10 +96,11 @@ pial_gyrification_index: 0.9987
 ```
 
 Two cautions. First, `--no-bias` skips the bias-field correction; leave it out for real
-images that have an intensity bias. Second, the thickness above is for a 64-voxel
-phantom. A 96-voxel phantom with the same settings gave a mean of 5.75 voxels, which
-matched its known value. The reason for the difference has not been checked, so do not
-compare thickness between phantoms of different sizes.
+images that have an intensity bias. Second, the thickness of the synthetic head depends
+on its grid size, because the phantom's cortex is defined in voxels that scale with the
+shape. Its ground truth is 2.88 voxels at 48 cubed, 3.84 at 64 cubed and 5.75 at 96 cubed.
+`recon` matches the truth at each size (3.84 against 3.84 at 64 cubed, 5.75 against 5.75
+at 96 cubed). So compare thickness only between runs on the same grid.
 
 ## 5. Check the surfaces
 

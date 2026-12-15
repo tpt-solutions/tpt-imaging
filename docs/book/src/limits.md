@@ -12,8 +12,9 @@ can and cannot do, so you can judge whether it fits your work. The repository's
   results. The cortical pipeline's default settings are not calibrated against either.
 - **Real data.** Tests and examples use synthetic data. No real-scan dataset is bundled,
   because the licence audit of candidate datasets is not complete.
-- **Thickness across resolutions.** On the synthetic head, mean thickness changed between
-  a 64-voxel and a 96-voxel phantom. The cause has not been checked.
+- **Thickness across resolutions.** The synthetic head's true thickness scales with its
+  grid size (2.88, 3.84 and 5.75 voxels at 48, 64 and 96 cubed), and `recon` matches the
+  truth at each size. Compare thickness only within one grid.
 - **Demons accuracy in 3-D.** The 3-D Demons registration does not meet the 0.2-voxel
   accuracy bound on the test fixtures. The 2-D results do meet it.
 
